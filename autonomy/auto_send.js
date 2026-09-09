@@ -33,17 +33,25 @@ async function autoSend(db, {
   channel,       // 'whatsapp' | 'email' — detected from patient record
   recipient,     // phone number or email address
   confidence,
+  // Set when a staff member approved this draft. A human-approved reply is
+  // not autonomous output, so the autonomy hourly budget must not silently
+  // block it, and it is logged as staff-approved rather than auto-sent.
+  approvedByStaffId = null,
 } = {}) {
 
   if (!draftContent || !recipient) {
     return { success: false, error: 'Missing draft content or recipient' };
   }
 
-  // ── Rate limit check ──────────────────────────────────────
-  const withinLimit = await checkRateLimit(db, tenantId);
-  if (!withinLimit) {
-    logger.warn('Auto-send rate limit reached', { tenant_id: tenantId });
-    return { success: false, error: 'hourly_rate_limit_reached' };
+  const isStaffApproved = !!approvedByStaffId;
+
+  // ── Rate limit check (autonomous sends only) ──────────────
+  if (!isStaffApproved) {
+    const withinLimit = await checkRateLimit(db, tenantId);
+    if (!withinLimit) {
+      logger.warn('Auto-send rate limit reached', { tenant_id: tenantId });
+      return { success: false, error: 'hourly_rate_limit_reached' };
+    }
   }
 
   // ── Send via appropriate channel ──────────────────────────
@@ -57,7 +65,7 @@ async function autoSend(db, {
       sendResult = await sendViaEmail(recipient, draftContent, tenantId);
     } else {
       // No channel configured — log and mark for manual send
-      logger.warn('Auto-send: no channel configured, falling back to manual', {
+      logger.warn('Send: no channel configured, falling back to manual', {
         case_id: caseId,
         channel: effectiveChannel,
       });
@@ -94,11 +102,12 @@ async function autoSend(db, {
     success:    true,
   });
 
-  logger.info('Auto-send successful', {
-    case_id:    caseId,
-    channel:    effectiveChannel,
+  logger.info(isStaffApproved ? 'Staff-approved reply sent' : 'Auto-send successful', {
+    case_id:     caseId,
+    channel:     effectiveChannel,
     confidence,
-    tenant_id:  tenantId,
+    tenant_id:   tenantId,
+    approved_by: approvedByStaffId,
   });
 
   return {
@@ -327,4 +336,21 @@ function detectChannel(recipient) {
   return recipient.includes('@') ? 'email' : 'whatsapp';
 }
 
-module.exports = { autoSend, getAutoSendStats };
+/**
+ * Deliver a draft that a staff member has explicitly approved.
+ *
+ * Shares the whole delivery path with autoSend — channel routing, the
+ * messages row, marking the draft SENT and the delivery log — so approved
+ * replies cannot drift from autonomous ones. Only the autonomy rate limit
+ * is bypassed, since a human made this decision.
+ *
+ * @returns {Promise<{success: boolean, channel?: string, message_id?: string, error?: string}>}
+ */
+async function sendApprovedDraft(db, params) {
+  if (!params || !params.approvedByStaffId) {
+    return { success: false, error: 'approvedByStaffId is required for a staff-approved send' };
+  }
+  return autoSend(db, params);
+}
+
+module.exports = { autoSend, sendApprovedDraft, getAutoSendStats, detectChannel };

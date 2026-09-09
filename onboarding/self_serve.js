@@ -24,9 +24,43 @@
  * All routes after /start require ?token=<onboarding_token>
  */
 
-const express = require('express');
-const router  = express.Router();
-const crypto  = require('crypto');
+const express   = require('express');
+const rateLimit = require('express-rate-limit');
+const router    = express.Router();
+const crypto    = require('crypto');
+
+// ─────────────────────────────────────────────────────────────
+// ABUSE LIMITS
+//
+// These routes authenticate with an onboarding_token rather than a JWT,
+// and /start is open by design (it is the signup entry point). Without
+// limits, /start allows unbounded tenant creation and /test-message
+// allows an anonymous caller to burn the hospital's LLM budget.
+// ─────────────────────────────────────────────────────────────
+
+const signupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,                       // 5 new tenant signups per IP per hour
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many signup attempts. Please try again later.' },
+});
+
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,                      // brute-forcing a 6-digit OTP needs far more
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many verification attempts. Please wait 15 minutes.' },
+});
+
+const aiTestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,                      // each call is a paid LLM generation
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Test message limit reached. Please try again later.' },
+});
 
 const { logger } = require('../utils/logger');
 const { config } = require('../config');
@@ -190,7 +224,7 @@ module.exports = function(db) {
   });
 
   // POST /onboarding/start — step 1: create trial account
-  router.post('/start', async (req, res) => {
+  router.post('/start', signupLimiter, async (req, res) => {
     const { hospital_name, admin_email, admin_name, country, plan = 'starter' } = req.body;
 
     if (!hospital_name || !admin_email || !admin_name) {
@@ -268,7 +302,7 @@ module.exports = function(db) {
   });
 
   // POST /onboarding/verify-email
-  router.post('/verify-email', async (req, res) => {
+  router.post('/verify-email', otpLimiter, async (req, res) => {
     const { token, otp } = req.body;
     if (!token || !otp) return res.status(400).json({ error: 'token and otp required' });
     if (!db) return res.json({ success: true, next_step: 'hospital_profile' });
@@ -409,7 +443,7 @@ module.exports = function(db) {
   });
 
   // POST /onboarding/test-message — try the AI
-  router.post('/test-message', async (req, res) => {
+  router.post('/test-message', aiTestLimiter, async (req, res) => {
     const { token, message = 'I am interested in Panchakarma treatment. What are your programs?' } = req.body;
 
     if (!db) {

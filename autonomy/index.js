@@ -129,8 +129,20 @@ async function processAutonomy(db, params) {
   }
 
   // ── Step 3: Notify staff ──────────────────────────────────
-  // Non-blocking — best effort
-  notifyStaff(db, { caseId, tenantId, tier: decision.tier, confidence: decision.confidence, draftContent, sent }).catch(() => {});
+  // Awaited for escalations: if we cannot alert a human about a case the
+  // AI declined to answer, that failure must surface in this request's
+  // logs rather than in a detached promise nobody observes.
+  await notifyStaff(db, {
+    caseId,
+    tenantId,
+    tier: decision.tier,
+    confidence: decision.confidence,
+    draftContent,
+    sent,
+    draftReplyId,
+  }).catch((err) => {
+    logger.error('notifyStaff threw unexpectedly', { case_id: caseId, error: err.message });
+  });
 
   return {
     tier:       decision.tier,
@@ -151,36 +163,76 @@ async function processAutonomy(db, params) {
 //   escalate   → Create urgent notification in notifications table
 // ─────────────────────────────────────────────────────────────
 
-async function notifyStaff(db, { caseId, tenantId, tier, confidence, draftContent, sent }) {
+// This wrote to a table named `notifications`, which does not exist —
+// the real table is `team_notifications` — and swallowed the resulting
+// error at debug level. Every AI escalation therefore failed silently and
+// no human was ever alerted to the cases the AI was least confident about.
+//
+// Two changes matter here:
+//   1. Correct table and column names.
+//   2. Escalation failures are now logged at ERROR with an explicit
+//      patient-impact message. A notification that cannot be written
+//      means a patient is waiting with nobody watching, and that must be
+//      visible in monitoring rather than hidden.
+async function notifyStaff(db, { caseId, tenantId, tier, confidence, draftContent, sent, draftReplyId }) {
   if (!db || !caseId) return;
 
+  // auto_send tier produces no immediate notification — the daily staff
+  // digest covers messages that went out without review.
+  if (tier !== 'escalate' && tier !== 'suggest') return;
+
+  const isEscalation = tier === 'escalate';
+
+  const payload = isEscalation
+    ? {
+        type: 'ai_escalation',
+        title: 'AI Escalation — human response required',
+        body: `AI confidence too low (${confidence}%) to answer safely. This patient needs a manual reply.`,
+        priority: 'HIGH',
+        role: 'admissions',
+      }
+    : {
+        type: 'ai_suggestion',
+        title: 'AI draft ready for review',
+        body: `AI draft ready (confidence: ${confidence}%). Review and send.`,
+        priority: 'NORMAL',
+        role: 'admissions',
+      };
+
   try {
-    if (tier === 'escalate') {
-      // Insert urgent notification
-      await db.query(`
-        INSERT INTO notifications
-          (tenant_id, type, title, message, case_id, priority, is_read)
-        VALUES ($1, 'ai_escalation', 'AI Escalation Required', $2, $3, 'HIGH', FALSE)
-      `, [
-        tenantId,
-        `AI confidence too low (${confidence}%) — manual response needed`,
-        caseId,
-      ]);
-    } else if (tier === 'suggest') {
-      // Insert normal priority notification
-      await db.query(`
-        INSERT INTO notifications
-          (tenant_id, type, title, message, case_id, priority, is_read)
-        VALUES ($1, 'ai_suggestion', 'AI Draft Ready for Review', $2, $3, 'NORMAL', FALSE)
-      `, [
-        tenantId,
-        `AI draft ready (confidence: ${confidence}%) — click to review and send`,
-        caseId,
-      ]);
-    }
-    // auto_send tier → no immediate notification (staff digest handles it)
+    await db.query(`
+      INSERT INTO team_notifications
+        (tenant_id, recipient_role, notification_type, title, body,
+         case_id, draft_reply_id, priority, is_read)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
+    `, [
+      tenantId,
+      payload.role,
+      payload.type,
+      payload.title,
+      payload.body,
+      caseId,
+      draftReplyId || null,
+      payload.priority,
+    ]);
   } catch (err) {
-    logger.debug('notifyStaff error', { error: err.message });
+    if (isEscalation) {
+      logger.error(
+        'ESCALATION NOT DELIVERED — a patient is awaiting a human reply and no staff notification was created',
+        {
+          case_id: caseId,
+          tenant_id: tenantId,
+          confidence,
+          error: err.message,
+        }
+      );
+    } else {
+      logger.warn('Staff notification insert failed', {
+        case_id: caseId,
+        tier,
+        error: err.message,
+      });
+    }
   }
 }
 

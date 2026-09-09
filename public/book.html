@@ -1087,22 +1087,48 @@
         });
         
         function showSuccess(result) {
+            // A stay at Vaidyagrama is a clinical admission, not a hotel
+            // reservation: our physicians confirm treatment suitability and
+            // duration before a room is committed. This screen previously
+            // said "Booking Confirmed!" and claimed a confirmation email had
+            // been sent — neither was true, and telling a patient their
+            // admission is secured when it is still under review is not
+            // something a hospital can do.
             const content = document.getElementById('bookingFormContent');
+
+            // Values come from our own API, but they are rendered as text
+            // rather than markup so nothing in a response can inject HTML.
             content.innerHTML = `
                 <div class="success-screen">
                     <div class="success-icon">✓</div>
-                    <h2>Booking Confirmed!</h2>
-                    <p>Thank you for choosing Vaidyagrama. We look forward to welcoming you.</p>
+                    <h2>Request Received</h2>
+                    <p>Thank you for choosing Vaidyagrama. Our admissions team will
+                       review your request and confirm both availability and treatment
+                       suitability with you shortly.</p>
                     <div class="booking-ref">
-                        Your Booking Reference:<br>
-                        <strong>${result.booking_reference}</strong>
+                        Your Reference:<br>
+                        <strong data-ref></strong>
                     </div>
-                    <p style="margin-top: 1.5rem;">A confirmation email has been sent to your email address.</p>
+                    <p style="margin-top: 1.5rem;">
+                        Please quote this reference in any correspondence.
+                        <span data-total></span>
+                    </p>
+                    <p style="margin-top: 0.75rem; opacity: 0.75; font-size: 0.9rem;">
+                        Your room is held pending review and is not yet confirmed.
+                    </p>
                     <button class="btn btn-primary" onclick="closeModal(); location.reload();" style="margin-top: 1rem;">
-                        Book Another Room
+                        Make Another Request
                     </button>
                 </div>
             `;
+
+            content.querySelector('[data-ref]').textContent = result.booking_reference || '—';
+
+            if (result.estimated_total_inr && result.nights) {
+                content.querySelector('[data-total]').textContent =
+                    `Estimated total for ${result.nights} night${result.nights === 1 ? '' : 's'}: ` +
+                    `₹${Number(result.estimated_total_inr).toLocaleString('en-IN')} (subject to confirmation).`;
+            }
         }
         
         // Close modal on overlay click

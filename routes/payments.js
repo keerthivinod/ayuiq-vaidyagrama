@@ -6,6 +6,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
+const { logger } = require('../utils/logger');
 
 module.exports = function (db) {
 
@@ -68,7 +69,86 @@ module.exports = function (db) {
         );
       }
 
-      // Mark first response SLA
+      // ── ACTUALLY SEND THE REPLY ─────────────────────────────
+      //
+      // This endpoint previously updated draft_replies, recorded the
+      // learning signal, marked the SLA as met — and then returned
+      // without ever contacting the patient. Staff saw "approved", the
+      // dashboard showed the SLA satisfied, and the patient received
+      // nothing. Delivery was only implemented in a parallel n8n webhook.
+      //
+      // Sending is now part of approval, and the SLA is only marked once
+      // the message has actually left the building.
+      const recipientRow = await db.query(`
+        SELECT p.id AS patient_id, p.phone, p.email, p.tenant_id, c.channel
+        FROM cases c
+        JOIN patients p ON c.patient_id = p.id
+        WHERE c.id = $1
+      `, [d.case_id]);
+
+      const patient = recipientRow.rows[0];
+      if (!patient) {
+        logger.error('Draft approved but case has no patient record', {
+          draft_id: req.params.id, case_id: d.case_id,
+        });
+        return res.status(409).json({
+          error: 'Cannot send: no patient record is linked to this case.',
+        });
+      }
+
+      const preferEmail = String(patient.channel || '').toLowerCase().includes('email');
+      const recipient = preferEmail
+        ? (patient.email || patient.phone)
+        : (patient.phone || patient.email);
+
+      if (!recipient) {
+        logger.error('Draft approved but patient has no contact address', {
+          draft_id: req.params.id, case_id: d.case_id,
+        });
+        return res.status(409).json({
+          error: 'Cannot send: this patient has no phone number or email address on record.',
+        });
+      }
+
+      const { sendApprovedDraft } = require('../autonomy/auto_send');
+      const sendResult = await sendApprovedDraft(db, {
+        caseId:            d.case_id,
+        draftReplyId:      req.params.id,
+        draftContent:      finalContent,
+        patientId:         patient.patient_id,
+        tenantId:          patient.tenant_id || req.user?.tenant_id || 'default',
+        recipient,
+        approvedByStaffId: approvedBy,
+      });
+
+      if (!sendResult.success) {
+        // Roll the draft back to PENDING so it stays in the staff queue.
+        // Leaving it APPROVED would hide an undelivered reply forever.
+        await db.query(
+          "UPDATE draft_replies SET status = 'PENDING' WHERE id = $1",
+          [req.params.id]
+        ).catch(() => {});
+
+        logger.error('Draft approved but delivery failed — returned to queue', {
+          draft_id: req.params.id,
+          case_id: d.case_id,
+          error: sendResult.error,
+        });
+
+        await db.query(
+          'INSERT INTO audit_logs (action_type, actor, actor_type, case_id, details) VALUES ($1,$2,$3,$4,$5)',
+          ['draft_send_failed', approvedBy || 'unknown', 'STAFF', d.case_id,
+            JSON.stringify({ draft_id: req.params.id, error: sendResult.error })]
+        ).catch(() => {});
+
+        return res.status(502).json({
+          error: 'The reply could not be delivered and has been returned to the queue.',
+          reason: sendResult.error,
+          delivered: false,
+        });
+      }
+
+      // Mark first response SLA — only now that the patient has it.
       await db.query(
         'UPDATE cases SET first_response_at = COALESCE(first_response_at, NOW()), updated_at = NOW() WHERE id = $1',
         [d.case_id]
@@ -76,11 +156,23 @@ module.exports = function (db) {
 
       await db.query(
         'INSERT INTO audit_logs (action_type, actor, actor_type, case_id, details) VALUES ($1,$2,$3,$4,$5)',
-        ['draft_approved', approvedBy || 'unknown', 'STAFF', d.case_id,
-          JSON.stringify({ draft_id: req.params.id, was_edited: wasEdited })]
+        ['draft_approved_and_sent', approvedBy || 'unknown', 'STAFF', d.case_id,
+          JSON.stringify({
+            draft_id: req.params.id,
+            was_edited: wasEdited,
+            channel: sendResult.channel,
+            message_id: sendResult.message_id,
+          })]
       );
 
-      res.json({ success: true, was_edited: wasEdited, final_content: finalContent });
+      res.json({
+        success: true,
+        delivered: true,
+        channel: sendResult.channel,
+        message_id: sendResult.message_id,
+        was_edited: wasEdited,
+        final_content: finalContent,
+      });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
