@@ -30,7 +30,7 @@ steps:
   args:
     - -c
     - |
-      npm ci && npm test
+      npm ci && npm run test:coverage -- --ci
   env:
     - 'NODE_ENV=test'
 
@@ -68,6 +68,11 @@ steps:
     - --image=${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA
     - --region=${_REGION}
     - --platform=managed
+    # Public by necessity: patients reach the booking page and Meta posts
+    # webhooks here, neither of which can present a Google identity.
+    # Application-level auth is therefore the only control on this surface —
+    # every non-public route requires a JWT plus an explicit permission, and
+    # the server refuses to start if JWT_SECRET is missing.
     - --allow-unauthenticated
     - --port=8080
     - --memory=1Gi
@@ -76,8 +81,11 @@ steps:
     - --max-instances=10
     - --concurrency=80
     - --timeout=300
-    - --set-env-vars=NODE_ENV=production
-    - --update-secrets=DATABASE_URL=ayuiq-db-url:latest,JWT_SECRET=ayuiq-jwt-secret:latest,OPENAI_API_KEY=ayuiq-openai-key:latest
+    # JWT_REFRESH_SECRET was previously omitted, so refresh-token
+    # generation threw on every call in the deployed service.
+    # WHATSAPP_APP_SECRET is required to verify inbound webhook signatures.
+    - --update-secrets=DATABASE_URL=ayuiq-db-url:latest,JWT_SECRET=ayuiq-jwt-secret:latest,JWT_REFRESH_SECRET=ayuiq-jwt-refresh-secret:latest,OPENROUTER_API_KEY=ayuiq-openrouter-key:latest,WHATSAPP_APP_SECRET=ayuiq-whatsapp-app-secret:latest,WHATSAPP_ACCESS_TOKEN=ayuiq-whatsapp-token:latest
+    - --set-env-vars=NODE_ENV=production,DB_SSL=true,AI_PROVIDER=openrouter
   waitFor: [push]
 
 images:

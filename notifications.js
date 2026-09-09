@@ -121,9 +121,11 @@ function buildUpcomingArrivalNotice(arrivals) {
 async function checkSLABreaches(db) {
   if (!db) return [];
 
-  const slaHours = parseInt(process.env.SLA_RESPONSE_HOURS || '12');
+  // Guard against a malformed env value producing INTERVAL 'NaN hours'.
+  const slaHours = parseInt(process.env.SLA_RESPONSE_HOURS, 10) || 12;
 
   try {
+    // Bound as a parameter rather than interpolated into the SQL text.
     const result = await db.query(`
       SELECT c.id, c.created_at, p.name, p.country
       FROM cases c
@@ -131,8 +133,8 @@ async function checkSLABreaches(db) {
       WHERE c.first_response_at IS NULL
         AND c.sla_breached = FALSE
         AND c.status = 'new_inquiry'
-        AND c.created_at < NOW() - INTERVAL '${slaHours} hours'
-    `);
+        AND c.created_at < NOW() - ($1 || ' hours')::INTERVAL
+    `, [String(slaHours)]);
 
     for (const row of result.rows) {
       await db.query('UPDATE cases SET sla_breached = TRUE WHERE id = $1', [row.id]);
@@ -228,6 +230,72 @@ async function schedulePostDischargeFollowups(db) {
   }
 }
 
+// ============================================================
+// SILENT PATIENT CHECK
+//
+// Ported from n8n workflow 03, which is being retired: it ran this
+// query by string-interpolating values straight into SQL against the
+// production patient database.
+//
+// A patient who asked something and then went quiet has usually not
+// lost interest — more often the reply did not answer their real
+// concern, or never reached them. These are the enquiries that quietly
+// become lost admissions, so they need a human nudge.
+// ============================================================
+
+async function checkSilentPatients(db) {
+  if (!db) return [];
+
+  const silenceDays = parseInt(process.env.FOLLOWUP_SILENCE_DAYS || '3', 10);
+
+  try {
+    const result = await db.query(`
+      SELECT c.id, p.name, p.country, c.status,
+             MAX(m.sent_at) AS last_contact
+      FROM cases c
+      JOIN patients p ON c.patient_id = p.id
+      JOIN messages m ON m.case_id = c.id
+      WHERE c.status NOT IN ('discharged', 'cancelled', 'closed', 'treatment_stay')
+        AND c.first_response_at IS NOT NULL
+      GROUP BY c.id, p.name, p.country, c.status
+      HAVING MAX(m.sent_at) < NOW() - ($1 || ' days')::INTERVAL
+         AND MAX(m.sent_at) > NOW() - INTERVAL '60 days'
+    `, [String(silenceDays)]);
+
+    for (const row of result.rows) {
+      // Skip if we already raised a silence notice for this case recently,
+      // so a patient who is simply thinking it over is not chased daily.
+      const existing = await db.query(`
+        SELECT 1 FROM team_notifications
+        WHERE case_id = $1
+          AND notification_type = $2
+          AND sent_at > NOW() - INTERVAL '7 days'
+        LIMIT 1
+      `, [row.id, NOTIFICATION_TYPES.FOLLOWUP_DUE]);
+
+      if (existing.rows.length > 0) continue;
+
+      await createNotification(
+        db,
+        NOTIFICATION_TYPES.FOLLOWUP_DUE,
+        `No reply from ${row.name} in ${silenceDays} days`,
+        `${row.name}${row.country ? ` (${row.country})` : ''} has not responded since `
+        + `${new Date(row.last_contact).toISOString().slice(0, 10)}. Case status: ${row.status}. `
+        + 'Consider a personal follow-up.',
+        row.id
+      );
+    }
+
+    if (result.rows.length > 0) {
+      logger.info('Silent patients identified', { count: result.rows.length, silence_days: silenceDays });
+    }
+    return result.rows;
+  } catch (err) {
+    logger.error('Silent patient check failed', { error: err.message });
+    return [];
+  }
+}
+
 module.exports = {
   NOTIFICATION_TYPES,
   ROLE_ROUTING,
@@ -237,4 +305,5 @@ module.exports = {
   checkSLABreaches,
   checkUpcomingArrivals,
   schedulePostDischargeFollowups,
+  checkSilentPatients,
 };

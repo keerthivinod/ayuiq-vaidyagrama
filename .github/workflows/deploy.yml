@@ -44,14 +44,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # `npm test` was `jest --passWithNoTests` with no test files, so this
+      # gate could not fail. It now runs a real suite with coverage
+      # thresholds on the auth, autonomy and sanitisation paths.
       - name: Run tests
-        run: npm test
+        run: npm run test:coverage -- --ci
         env:
           NODE_ENV: test
-          # DATABASE_URL intentionally omitted — tests run in mock mode
+          # DATABASE_URL intentionally omitted — the suite is hermetic.
 
       - name: Validate config loads
         run: node -e "require('./config'); console.log('Config OK')"
+
+      # Catch a syntax error in any module that CI would otherwise only
+      # discover after deploying to Cloud Run.
+      - name: Syntax check all modules
+        run: |
+          find . -name '*.js' -not -path './node_modules/*'             -not -path './dashboard/node_modules/*' -not -path '*/dist/*'             -print0 | xargs -0 -n1 node --check
+
+      # Fail the build if a secret is about to be committed. The repository
+      # previously had no .gitignore beyond node_modules, so .env with live
+      # JWT secrets was one `git add .` away from being published.
+      - name: Scan for committed secrets
+        run: |
+          if git ls-files | grep -qE '^\.env$'; then
+            echo "::error::.env is tracked by git. Remove it and rotate every secret it contains."
+            exit 1
+          fi
+          if git grep -nIE 'sk-or-v1-[A-Za-z0-9]{32}|sk-proj-[A-Za-z0-9]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----' -- ':!*.example' ':!*/retired/*'; then
+            echo "::error::A credential appears to be committed. Remove it and rotate the key."
+            exit 1
+          fi
+          echo "No committed secrets detected." 
 
   # ── Job 2: Build & Deploy (main branch only) ────────────────
   deploy:

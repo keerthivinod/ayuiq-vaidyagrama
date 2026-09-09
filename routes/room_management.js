@@ -139,7 +139,7 @@ function cleanString(value, maxLength) {
 // the room; anything else blocks it.
 const BLOCKING_BOOKING_STATUSES = ['provisional', 'confirmed', 'checked_in'];
 
-module.exports = function (db) {
+function buildRouter(db) {
   const router = express.Router();
 
   // ── Reference generation ──────────────────────────────────
@@ -1190,4 +1190,19 @@ module.exports = function (db) {
   });
 
   return router;
+}
+
+module.exports = buildRouter;
+
+// Exposed for unit tests. These guard money and clinical scheduling, so
+// they are worth testing directly rather than only through HTTP.
+module.exports._internals = {
+  isIsoDate,
+  nightsBetween,
+  validateStayWindow,
+  cleanString,
+  BLOCKING_BOOKING_STATUSES,
+  MAX_STAY_NIGHTS,
+  MAX_ADVANCE_DAYS,
+  EMAIL_RE,
 };

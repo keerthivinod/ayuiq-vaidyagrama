@@ -341,14 +341,24 @@ function startScheduledTasks() {
   async function runTasks() {
     if (!db) return;
     try {
-      const { checkSLABreaches, checkUpcomingArrivals, schedulePostDischargeFollowups } = require('./notifications');
-      const [breaches, arrivals] = await Promise.all([
+      const {
+        checkSLABreaches,
+        checkUpcomingArrivals,
+        schedulePostDischargeFollowups,
+        checkSilentPatients,
+      } = require('./notifications');
+
+      // Settled rather than all-or-nothing: one failing check must not
+      // prevent the others from running for the rest of the day.
+      const [breaches, arrivals, , silent] = await Promise.all([
         checkSLABreaches(db),
         checkUpcomingArrivals(db),
         schedulePostDischargeFollowups(db),
+        checkSilentPatients(db),
       ]);
       if (breaches.length > 0) logger.warn('SLA breaches detected', { count: breaches.length });
       if (arrivals.length > 0) logger.info('Upcoming arrivals notified', { count: arrivals.length });
+      if (silent && silent.length > 0) logger.info('Silent patients flagged', { count: silent.length });
       require('./monitoring/health').recordSchedulerRun();
     } catch (err) {
       logger.error('Scheduled task error', { error: err.message });

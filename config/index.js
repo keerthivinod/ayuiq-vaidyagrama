@@ -14,7 +14,12 @@
  * in GCP Cloud Run, AWS ECS, or your deployment platform.
  */
 
-require('dotenv').config();
+// Tests must never inherit a developer's local .env: doing so made
+// results depend on whose machine they ran on, and caused a "no provider
+// configured" test to reach the live API with a real key.
+if (!process.env.AYUIQ_SKIP_DOTENV) {
+  require('dotenv').config();
+}
 
 // ─────────────────────────────────────────────────────────────
 // CREDENTIAL STATUS TRACKER

@@ -115,6 +115,35 @@ function scoreConfidence({
   const draftScore = scoreDraftQuality(draftText, reasons);
   breakdown.draft = draftScore;
 
+  // ── Hard block: the draft undermines itself ───────────────
+  //
+  // Draft quality is worth at most 15 of 100 points, which is not enough
+  // to stop a hedging draft when every other signal is strong. A draft
+  // reading "I am not sure. I cannot confirm. Please verify with our
+  // team." scored 94 and was therefore auto-send eligible.
+  //
+  // Two cases must block outright rather than deduct:
+  //
+  //   Self-doubt   — the model is telling us it does not know. Sending
+  //                  that unreviewed gives an unwell person a non-answer
+  //                  in the hospital's voice.
+  //   Self-escalation — the draft promises a human will make contact.
+  //                  Auto-sending it creates a commitment nobody is
+  //                  scheduled to keep, and the patient stops chasing.
+  const selfUndermining = detectSelfUnderminingDraft(draftText);
+  if (selfUndermining) {
+    reasons.push(`Draft undermines itself (${selfUndermining}) — auto-send blocked, routed to staff`);
+    return {
+      score: Math.min(
+        scoreIntents(intents, []) + kbScore + entityScore + complexityScore + draftScore,
+        SUGGEST_CEILING
+      ),
+      breakdown,
+      reasons,
+      is_auto_eligible: false,
+    };
+  }
+
   // ── Penalties ─────────────────────────────────────────────
   let penalty = 0;
 
@@ -139,6 +168,55 @@ function scoreConfidence({
     reasons,
     is_auto_eligible: score >= 92,
   };
+}
+
+// ─────────────────────────────────────────────────────────────
+// SELF-UNDERMINING DRAFT DETECTION
+//
+// Returns a short reason string when the draft should never be sent
+// without human review, or null when it is fine.
+//
+// These are cases where the model has effectively said "do not trust
+// this answer". No amount of KB grounding or profile completeness
+// compensates, so this is a gate rather than a score component.
+// ─────────────────────────────────────────────────────────────
+
+// Highest score a blocked draft may carry. Keeps it in the 'suggest'
+// band so staff still see a useful starting point, while staying below
+// any sane auto-send threshold.
+const SUGGEST_CEILING = 85;
+
+const SELF_DOUBT_PHRASES = [
+  "i'm not sure", 'i am not sure', "i'm not certain", 'i am not certain',
+  "i don't know", 'i do not know', 'not certain', 'unsure',
+  'cannot confirm', 'can not confirm', "can't confirm", 'unable to confirm',
+  'please verify', 'please confirm with', 'i would need to check',
+  "i'll need to check", 'i will need to check', 'i cannot say',
+];
+
+const SELF_ESCALATION_PHRASES = [
+  'our admissions team will contact', 'our team will contact',
+  'staff will reach out', 'someone will get back to you',
+  'will be in touch shortly', 'will get back to you shortly',
+  'a colleague will', 'we will call you', 'someone will call you',
+  'our team will confirm', 'check with our team', 'verify with our team',
+];
+
+function containsPhrase(text, phrases) {
+  return phrases.find(p => text.includes(p)) || null;
+}
+
+function detectSelfUnderminingDraft(draft) {
+  if (!draft || typeof draft !== 'string') return null;
+  const lower = draft.toLowerCase();
+
+  const doubt = containsPhrase(lower, SELF_DOUBT_PHRASES);
+  if (doubt) return `expresses uncertainty: "${doubt}"`;
+
+  const escalation = containsPhrase(lower, SELF_ESCALATION_PHRASES);
+  if (escalation) return `promises human follow-up: "${escalation}"`;
+
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -269,8 +347,12 @@ function scoreMessageComplexity(text, reasons) {
 // ─────────────────────────────────────────────────────────────
 
 function scoreDraftQuality(draft, reasons) {
-  if (!draft || draft.length < 20) {
-    reasons.push('Draft is too short or empty');
+  // Type-check before measuring. `!draft || draft.length < 20` passed for a
+  // number (no .length, so the comparison was false), and the next line
+  // threw "draft.toLowerCase is not a function" — taking down the whole
+  // scoring path for that message.
+  if (typeof draft !== 'string' || draft.trim().length < 20) {
+    reasons.push('Draft is too short, empty, or not text');
     return 0;
   }
 

@@ -1,7 +1,7 @@
 {
   "name": "ayuiq-admissions-agent",
   "version": "1.0.0",
-  "description": "AyuIQ — Intelligent Patient Admissions Agent. Enterprise AI booking & patient journey platform for hospitals.",
+  "description": "AyuIQ \u2014 Intelligent Patient Admissions Agent. Enterprise AI booking & patient journey platform for hospitals.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -14,7 +14,10 @@
     "test-ai": "node scripts/setup.js --test-ai",
     "seed-demo": "node scripts/seed_demo.js",
     "backup": "node scripts/backup.js",
-    "test": "jest --passWithNoTests"
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
+    "seed-rooms": "node scripts/seed_rooms.js"
   },
   "keywords": [
     "ayuiq",

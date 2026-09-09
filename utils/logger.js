@@ -124,4 +124,6 @@ function logAICall({ model, prompt_tokens, completion_tokens, case_id, purpose, 
   });
 }
 
-module.exports = { logger, logAICall };
+// lookupRates and COST_PER_1K are exported for tests so pricing can be
+// asserted directly rather than by scraping log output.
+module.exports = { logger, logAICall, lookupRates, COST_PER_1K };
