@@ -66,6 +66,11 @@ async function connectDB() {
     await client.query('SELECT 1');
     client.release();
     db = pool;
+
+    // Patient-data reads are audited through this pool. Without it the
+    // middleware silently records nothing.
+    require('./middleware/phi_audit').setAuditPool(pool);
+
     logger.info('PostgreSQL connected', {
       pool_min: config.database.pool_min,
       pool_max: config.database.pool_max,

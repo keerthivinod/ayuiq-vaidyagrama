@@ -7,11 +7,12 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
+const { auditPatientAccess } = require('../middleware/phi_audit');
 
 module.exports = function (db) {
 
   // ── LIST CASES ─────────────────────────────────────────────
-  router.get('/', authenticate, authorise('cases:read'), async (req, res) => {
+  router.get('/', authenticate, authorise('cases:read'), auditPatientAccess('case_list'), async (req, res) => {
     const { status, priority, channel, search, limit = 50, offset = 0 } = req.query;
 
     if (!db) return res.json(require('../mock_data').CASES);
@@ -49,7 +50,7 @@ module.exports = function (db) {
   });
 
   // ── GET SINGLE CASE ────────────────────────────────────────
-  router.get('/:id', authenticate, authorise('cases:read'), async (req, res) => {
+  router.get('/:id', authenticate, authorise('cases:read'), auditPatientAccess('case'), async (req, res) => {
     if (!db) return res.json(require('../mock_data').CASES[0]);
     try {
       const [caseData, messages, journey, context, consults, taxi, payments, followups] = await Promise.all([

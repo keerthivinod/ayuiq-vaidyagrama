@@ -5,11 +5,12 @@
 const express  = require('express');
 const router   = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
+const { auditPatientAccess } = require('../middleware/phi_audit');
 
 module.exports = function (db) {
 
   // GET pre-filled intake form for a case
-  router.get('/cases/:caseId/intake', authenticate, authorise('cases:read'), async (req, res) => {
+  router.get('/cases/:caseId/intake', authenticate, authorise('cases:read'), auditPatientAccess('intake_form', { idParam: 'caseId' }), async (req, res) => {
     const { generateIntakeForm, buildPrefilledURL } = require('../ai/intake');
     const { config } = require('../config');
     const tenantId = req.user?.tenant_id || 'default';
@@ -20,7 +21,7 @@ module.exports = function (db) {
   });
 
   // POST medical file (PDF / image) — parse and store findings
-  router.post('/cases/:caseId/medical-file', authenticate, authorise('cases:write'), async (req, res) => {
+  router.post('/cases/:caseId/medical-file', authenticate, authorise('cases:write'), auditPatientAccess('medical_report', { idParam: 'caseId' }), async (req, res) => {
     // Expect multipart/form-data with file field
     // For simplicity: accept base64 encoded file in body
     const { file_base64, mime_type } = req.body;

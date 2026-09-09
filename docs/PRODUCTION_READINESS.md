@@ -1,0 +1,150 @@
+# AyuIQ — Production Readiness
+
+Status of the Vaidyagrama patient admissions platform: what was repaired,
+what is verified, and what still stands between here and a live launch.
+
+---
+
+## 1. Deploy blockers — fixed
+
+| Defect | Consequence if shipped | Status |
+|---|---|---|
+| Auth bypassed to `hospital_admin` when `JWT_SECRET` was unset | One missing deployment secret exposed the whole patient database to anonymous callers | Fails closed; production refuses to start |
+| 40 endpoints with no authentication, on a `--allow-unauthenticated` service | Anyone could read the guest register, cancel bookings, re-seed the database | Every route carries an explicit permission |
+| `POST /book` had no availability check, transaction, or lock | Double-booking guaranteed | Transaction + row lock + database exclusion constraint |
+| Approving a draft never sent it | Patient received nothing while the SLA showed as met | Approval delivers, and marks SLA only after |
+| AI escalations written to a table that does not exist | Every low-confidence case silently discarded — no human alerted | Correct table; failures log at ERROR |
+| WhatsApp bypassed the entire agent | Busiest channel ran on a second, unguarded AI with no clinical hard-blocks | Routed through the shared pipeline |
+| `npm run migrate` aborted at file 007 | Migrations 007–012 had never been applied to any database | Fixed; ledger added |
+| `schema_room_management.sql` opened with `DROP TYPE … CASCADE` | Running it on production drops `bookings.status` and cascades | Quarantined; safe migration replaces it |
+| Two different tables named `consultations` | Public consultation booking wrote columns that did not exist | Renamed `rms_consultations` |
+| `npm test` was `--passWithNoTests` with no tests | Both CI pipelines gated deploys on a check that could not fail | 157 tests, coverage thresholds enforced |
+| Request sanitiser converted arrays to objects | Every array-bodied endpoint silently broken | Arrays preserved |
+| Dashboard made zero API calls | "Approve & Send" showed success without contacting anyone | Wired to the API, behind sign-in |
+
+Two defects were found **by** the new tests, not before them:
+
+- A draft reading *"I am not sure. I cannot confirm. Please verify with our
+  team."* scored **94** and was auto-send eligible. Draft quality was worth
+  at most 15 of 100 points — too little to outweigh strong grounding.
+  Self-doubt and self-escalation are now hard gates.
+- `scoreDraftQuality` threw on any non-string draft.
+
+## 2. Verified working
+
+Confirmed by running the system, not by inspection:
+
+- **AI pipeline** — live on `claude-sonnet-5` via OpenRouter. A real
+  patient enquiry ("chronic back pain, Germany, how long and what cost?")
+  produced a clinically careful reply that deferred duration and cost to a
+  physician consultation.
+- **Model tiers** — all four verified against the OpenRouter catalogue:
+  Sonnet for patient-facing copy and clinical extraction, Haiku 4.5 for
+  high-volume classification (sub-second, ~an order of magnitude cheaper).
+- **Auth flow** — unauthenticated requests refused (401), sign-in issues a
+  token, all console endpoints return data, refresh works.
+- **Route fixes** — the eight shadowed endpoints now resolve correctly;
+  unauthenticated writes are refused.
+- **Booking validation** — past dates, reversed dates, invalid email,
+  missing contact details, 1000-night stays and 99 adults all rejected.
+- **WhatsApp** — text, image-with-caption, duplicate delivery and failed
+  delivery receipts all handled; phone numbers masked in logs.
+- **Test suite** — 157 passing; `confidence.js` 98.6%, `auth.js` 80.6%.
+
+## 3. Not yet done
+
+### Blocks a second hospital
+**Tenant isolation is not enforced.** `tenant_id` columns and RLS policies
+are in place; enforcement is a deliberate separate step. See
+[TENANT_ISOLATION.md](TENANT_ISOLATION.md). Safe for Vaidyagrama alone;
+a cross-tenant breach the day a second hospital is added.
+
+### Blocks a compliant launch
+- **Consent records.** No table captures a patient's consent to process
+  their health data, or its withdrawal. Required under DPDP 2023.
+- **Medical reports are stored as base64 in the database.** They should be
+  in object storage with customer-managed encryption keys, with only a URI
+  in the database. No virus scanning on upload.
+- **No erasure endpoint.** A GDPR Article 17 request currently needs a
+  developer and a hand-written query.
+- **No Data Processing Agreement** on record with the LLM provider, and no
+  zero-retention endpoint configured. Patient health information is
+  currently sent to a third-party gateway under default terms.
+- **Retention policy exists only for the access log.** Patient records,
+  messages and embeddings have none.
+
+Patient data access is now audited (migration 014,
+`v_patient_access_report`), which was the largest single compliance gap.
+
+### Should be done before launch
+- **Nine views in the dashboard still show demo data.** Each carries a
+  visible banner saying so. Payments, occupancy, taxi and follow-ups are
+  the ones staff will most want next.
+- **No inbound email handler.** Email is a primary channel for
+  international patients; only outbound works.
+- **No load test.** The booking constraint is correct by construction but
+  has not been proven under concurrency. Fifty simultaneous requests for
+  one room should yield exactly one booking.
+- **Migrations have not been executed against a live PostgreSQL** in this
+  work — no database was reachable. They pass static dependency-order,
+  destructiveness and idempotency checks (`tests/migrations.test.js`), but
+  **run them against a staging copy before production.**
+
+## 4. Immediate next actions
+
+1. **Rotate the OpenRouter key.** It was shared in a chat transcript.
+   Replace it at openrouter.ai and update `OPENROUTER_API_KEY`.
+2. **Deactivate the three n8n workflows.** Moving the files does not stop a
+   deployed workflow, and they hold direct SQL-injectable database access.
+   See `n8n_workflows/retired/README.md`.
+3. **Run the migrations on staging**, then check
+   `v_booking_conflicts` and `v_tenant_isolation_status`.
+4. **Create the GCP secrets** the pipeline now expects:
+   `ayuiq-jwt-refresh-secret`, `ayuiq-openrouter-key`,
+   `ayuiq-whatsapp-app-secret`, `ayuiq-whatsapp-token`.
+5. **Point the Meta webhook** at `/api/v1/webhook/whatsapp` on the
+   application, not at n8n, and set `WHATSAPP_APP_SECRET`.
+
+## 5. On "fully autonomous"
+
+`autonomy/confidence.js` is the best-reasoned component in the system, and
+its clinical hard-blocks are now enforced by tests that fail loudly if
+anyone weakens them: `medical_advice`, `emergency`, `complaint`,
+`refund_request`, `payment_confirmation` and `booking_confirmation` can
+never auto-send, regardless of how confident every other signal is.
+
+Full autonomy is the wrong target for a clinical intake path. **Graded
+autonomy is the ceiling worth aiming at:**
+
+| Tier | Traffic | Action |
+|---|---|---|
+| Auto-send | FAQ, logistics, travel, dietary | Send, log, daily digest |
+| Suggest | Pricing, availability, scheduling | One-click staff approve |
+| Escalate | Clinical, payment, complaint, emergency | **Human only, always** |
+
+Autonomy should be earned per intent class and measured by staff override
+rate. Start at 0% auto-send, run four weeks in shadow mode, then promote
+intents whose override rate stays under 5%. Realistically that lands at
+**60–75% fully autonomous** — and the remaining 25% is the part that would
+harm a patient or get the hospital sued.
+
+The machinery to run that programme now exists and is connected:
+`confidence_score`, `autonomy_tier` and `decision_reasons` are written to
+every draft, surfaced in the approval queue, and fed back through the
+learning loop when staff edit a reply.
+
+## 6. Honest overall assessment
+
+The system was roughly **35% production-ready** at the start of this work:
+strong domain modelling, good architecture, but unwired, unverified, and
+carrying several defects that would have caused patient harm or a data
+breach on the first real week of use.
+
+It is now approximately **70%**. The safety-critical and security-critical
+paths are fixed, tested and verified running. What remains is compliance
+paperwork, tenant isolation, the rest of the dashboard, and a staging run
+of the migrations — all of it scheduled work rather than unknown risk.
+
+**Do not go live before:** running the migrations on staging, deactivating
+the n8n workflows, rotating the shared API key, and recording patient
+consent.

@@ -48,6 +48,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { authenticate, authorise } = require('../middleware/auth');
+const { auditPatientAccess } = require('../middleware/phi_audit');
 const { config } = require('../config');
 const { logger } = require('../utils/logger');
 
@@ -658,7 +659,7 @@ function buildRouter(db) {
   // ── Booking register ───────────────────────────────────────
   // Contains guest names, emails, phone numbers and countries, so this is
   // staff-only. It was previously readable by anyone on the internet.
-  router.get('/bookings', authenticate, authorise('operations:read'), async (req, res) => {
+  router.get('/bookings', authenticate, authorise('operations:read'), auditPatientAccess('booking_register'), async (req, res) => {
     const { status, date } = req.query;
 
     if (!db) {
@@ -731,7 +732,7 @@ function buildRouter(db) {
   // ── Consultation register ──────────────────────────────────
   // Contains chief_complaint — patient health information. Restricted to
   // roles that may read case data.
-  router.get('/consultations', authenticate, authorise('cases:read'), async (req, res) => {
+  router.get('/consultations', authenticate, authorise('cases:read'), auditPatientAccess('consultation_register'), async (req, res) => {
     if (!db) {
       return res.json([
         { id: '1', consultation_reference: 'CON-2026-1001', guest_name: 'Anna Brown', doctor_name: 'Vaidya Devan Nair', consultation_date: '2026-05-03', start_time: '10:00', status: 'scheduled' },
