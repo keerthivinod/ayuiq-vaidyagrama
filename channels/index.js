@@ -58,14 +58,36 @@ async function processIncomingMessage(db, {
   // ── 2. Store message if not already stored ────────────────
   if (!message_id && db) {
     try {
+      // inbound_provider_id carries the provider's own message id and is
+      // uniquely indexed (migration 011). Providers such as Meta deliver
+      // each webhook at least once and retry on any non-2xx response, so
+      // without this a retry would duplicate the patient's message, pay
+      // for a second AI generation, and could send two replies to one
+      // question. ON CONFLICT makes the whole path idempotent.
+      const inboundProviderId =
+        metadata.wa_message_id || metadata.provider_message_id || null;
+
       const r = await db.query(`
         INSERT INTO messages
           (case_id, patient_id, tenant_id, sender_type, content, channel, status,
-           language_detected, sentiment_label, sentiment_score)
-        VALUES ($1, $2, $3, 'PATIENT', $4, $5, 'RECEIVED', $6, $7, $8)
+           language_detected, sentiment_label, sentiment_score, inbound_provider_id)
+        VALUES ($1, $2, $3, 'PATIENT', $4, $5, 'RECEIVED', $6, $7, $8, $9)
+        ON CONFLICT (inbound_provider_id) WHERE inbound_provider_id IS NOT NULL
+        DO NOTHING
         RETURNING id
       `, [caseId, patient_id, tenant_id, content, channel,
-          language.language, sentiment.label, sentiment.score]);
+          language.language, sentiment.label, sentiment.score, inboundProviderId]);
+
+      // No row returned means this provider message was already processed.
+      // Stop here rather than generating and sending a duplicate reply.
+      if (r.rows.length === 0 && inboundProviderId) {
+        logger.info('Channel: duplicate inbound message ignored', {
+          channel,
+          provider_message_id: inboundProviderId,
+        });
+        return { case_id: caseId, draft_id: null, tier: 'duplicate', duplicate: true };
+      }
+
       message_id = r.rows[0]?.id;
     } catch (err) {
       logger.warn('Channel: message insert error', { error: err.message });

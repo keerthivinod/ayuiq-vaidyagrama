@@ -271,6 +271,10 @@ const config = {
     phone_number_id: optional('WHATSAPP_PHONE_NUMBER_ID', null, 'WhatsApp Business phone number ID'),
     access_token: optional('WHATSAPP_ACCESS_TOKEN', null, 'WhatsApp permanent access token'),
     verify_token: optional('WHATSAPP_VERIFY_TOKEN', null, 'WhatsApp webhook verification token'),
+    // Meta app secret. Used to verify the X-Hub-Signature-256 HMAC on every
+    // inbound webhook. Without it anyone who learns the webhook URL can
+    // inject fabricated patient messages into the case system.
+    app_secret: optional('WHATSAPP_APP_SECRET', null, 'Meta app secret — verifies inbound webhook signatures'),
     business_account_id: optional('WHATSAPP_BUSINESS_ACCOUNT_ID', null),
   },
 
@@ -502,6 +506,16 @@ function collectFatalConfigErrors() {
   // ── Transport security ──────────────────────────────────────
   if (isProduction && config.security.cors_origins.includes('*')) {
     errors.push("CORS_ORIGINS contains '*'. A wildcard origin with credentials:true allows any site to act as a logged-in staff member.");
+  }
+
+  // An enabled channel that cannot authenticate its inbound webhook is an
+  // open injection point into patient records.
+  if (isProduction && config.whatsapp.enabled && !config.whatsapp.app_secret) {
+    errors.push('WHATSAPP_APP_SECRET is not set while WhatsApp is enabled. Inbound webhook signatures cannot be verified, so anyone who learns the webhook URL could inject fabricated patient messages.');
+  }
+
+  if (isProduction && config.instagram.enabled && !config.instagram.app_secret) {
+    errors.push('INSTAGRAM_APP_SECRET is not set while Instagram is enabled. Inbound webhook signatures cannot be verified.');
   }
 
   if (isProduction && config.database.url && !config.database.ssl) {

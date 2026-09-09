@@ -90,7 +90,13 @@ app.set('trust proxy', 1); // Trust first proxy (required for Cloud Run / load b
 app.use(requestId);           // Attach unique request ID
 app.use(helmetMiddleware);     // Security headers
 app.use(corsMiddleware);       // CORS
-app.use(express.json({ limit: '10mb' }));        // Parse JSON (10MB for medical reports)
+// Retain the raw body so webhook HMAC signatures (WhatsApp, Instagram,
+// Stripe) can be verified. Signatures are computed over the exact bytes
+// received, so re-serialising the parsed object would not reproduce them.
+app.use(express.json({
+  limit: '10mb', // 10MB for medical reports
+  verify: (req, res, buf) => { req.rawBody = buf; },
+}));
 app.use(express.urlencoded({ extended: true })); // Parse form data
 app.use(sanitiseMiddleware);   // Strip dangerous characters
 app.use(requestLogger);        // Log all requests
@@ -150,42 +156,25 @@ function mountRoutes() {
     }
   });
 
-  // ── Webhooks (relaxed rate limit, API key auth) ─────────────
-  app.post(`${prefix}/webhook/whatsapp`, webhookLimiter, async (req, res) => {
-    // WhatsApp webhook verification
-    if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === config.whatsapp.verify_token) {
-      logger.info('WhatsApp webhook verified');
-      return res.send(req.query['hub.challenge']);
-    }
+  // ── WhatsApp ────────────────────────────────────────────────
+  //
+  // WhatsApp now goes through channels/whatsapp.js -> channels/index.js,
+  // the same path as SMS, Instagram and voice.
+  //
+  // It previously acknowledged the message and forwarded the raw payload
+  // to a separate n8n agent, so the hospital's busiest channel skipped RAG
+  // grounding, patient memory, sentiment detection, the confidence scorer
+  // with its clinical hard-blocks, autonomy tiering, and the learning
+  // loop. The webhook also accepted unsigned payloads, so anyone who knew
+  // the URL could inject fabricated patient messages.
+  app.get(`${prefix}/webhook/whatsapp`, (req, res) => {
+    require('./channels/whatsapp').verifyWebhook(req, res);
+  });
 
-    // Incoming WhatsApp message
-    try {
-      const entry = req.body?.entry?.[0];
-      const change = entry?.changes?.[0];
-      const message = change?.value?.messages?.[0];
-
-      if (!message) return res.sendStatus(200); // Not a message event
-
-      const from = message.from;
-      const text = message.text?.body || '';
-      const type = message.type;
-
-      logger.info('WhatsApp message received', { from, type, length: text.length });
-
-      // Route to n8n for processing (async — don't await)
-      if (config.n8n.webhook_base_url) {
-        fetch(`${config.n8n.webhook_base_url}/webhook/whatsapp-inbound`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from, text, type, raw: req.body }),
-        }).catch(err => logger.error('n8n routing failed', { error: err.message }));
-      }
-
-      res.sendStatus(200);
-    } catch (err) {
-      logger.error('WhatsApp webhook error', { error: err.message });
-      res.sendStatus(200); // Always 200 to WhatsApp
-    }
+  app.post(`${prefix}/webhook/whatsapp`, webhookLimiter, (req, res) => {
+    require('./channels/whatsapp').handleWebhook(
+      req, res, db, req.headers['x-tenant-id'] || 'default'
+    );
   });
 
   // ── Phase 5 Channel Webhooks ────────────────────────────────

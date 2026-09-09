@@ -84,6 +84,7 @@ async function autoSend(db, {
     tenantId,
     content:   draftContent,
     channel:   effectiveChannel,
+    providerMessageId: sendResult?.provider_message_id || null,
   });
 
   // ── Update draft_replies ──────────────────────────────────
@@ -235,15 +236,19 @@ async function checkRateLimit(db, tenantId) {
 // INSERT SENT MESSAGE
 // ─────────────────────────────────────────────────────────────
 
-async function insertSentMessage(db, { caseId, patientId, tenantId, content, channel }) {
+// providerMessageId is what the delivery receipt webhook reports back.
+// Without storing it, a 'failed' status from WhatsApp cannot be matched to
+// the message it refers to, so undelivered replies stay invisible.
+async function insertSentMessage(db, { caseId, patientId, tenantId, content, channel, providerMessageId }) {
   if (!db) return null;
   try {
     const r = await db.query(`
       INSERT INTO messages
-        (case_id, patient_id, tenant_id, sender_type, content, channel, sent_at, status)
-      VALUES ($1, $2, $3, 'AGENT', $4, $5, NOW(), 'SENT')
+        (case_id, patient_id, tenant_id, sender_type, content, channel,
+         sent_at, status, provider_message_id)
+      VALUES ($1, $2, $3, 'AGENT', $4, $5, NOW(), 'SENT', $6)
       RETURNING id
-    `, [caseId, patientId, tenantId, content, channel]);
+    `, [caseId, patientId, tenantId, content, channel, providerMessageId || null]);
     return r.rows[0]?.id || null;
   } catch (err) {
     logger.warn('insertSentMessage error', { error: err.message });

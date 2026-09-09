@@ -159,19 +159,46 @@ function apiKeyAuth(req, res, next) {
 // Strips potentially dangerous characters from string inputs
 // ─────────────────────────────────────────────────────────────
 
-function sanitiseInput(obj) {
-  if (typeof obj !== 'object' || obj === null) return obj;
+// Control characters that have no legitimate place in submitted text.
+// Tab (\x09), newline (\x0a) and carriage return (\x0d) are preserved —
+// patients write multi-line messages and medical histories.
+const CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+
+// Depth cap: a deeply nested body could otherwise drive this recursion
+// into a stack overflow and take the process down.
+const MAX_DEPTH = 20;
+
+function sanitiseInput(value, depth = 0) {
+  if (depth > MAX_DEPTH) return null;
+
+  if (typeof value === 'string') {
+    return value.replace(CONTROL_CHARS, '');
+  }
+
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  // Arrays MUST stay arrays.
+  //
+  // This previously rebuilt every object — arrays included — as a plain
+  // object literal, so `["a","b"]` arrived at the handler as
+  // `{"0":"a","1":"b"}`. Every endpoint accepting an array body was
+  // silently broken by it: message attachments, doctor specializations,
+  // team invitation lists, and the WhatsApp/Instagram webhook `entry`
+  // arrays, whose handlers then failed with "is not iterable".
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitiseInput(item, depth + 1));
+  }
+
+  // Preserve Date and other non-plain objects rather than flattening them.
+  if (value instanceof Date || Buffer.isBuffer(value)) return value;
 
   const sanitised = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (typeof value === 'string') {
-      // Remove null bytes and control characters
-      sanitised[key] = value.replace(/\0/g, '').replace(/[\x01-\x08\x0b-\x0c\x0e-\x1f\x7f]/g, '');
-    } else if (typeof value === 'object') {
-      sanitised[key] = sanitiseInput(value);
-    } else {
-      sanitised[key] = value;
-    }
+  for (const [key, item] of Object.entries(value)) {
+    // Drop prototype-polluting keys outright.
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    sanitised[key] = sanitiseInput(item, depth + 1);
   }
   return sanitised;
 }
