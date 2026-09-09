@@ -11,6 +11,9 @@
 -- database-level guarantee, which is the only thing that actually makes
 -- double-booking impossible.
 --
+-- Runs after 009_room_management_baseline.sql, which creates the tables
+-- constrained here.
+--
 -- Idempotent: safe to run repeatedly.
 -- ─────────────────────────────────────────────────────────────
 
@@ -177,8 +180,8 @@ CREATE INDEX IF NOT EXISTS idx_bookings_status
 CREATE INDEX IF NOT EXISTS idx_bookings_checkin_date
     ON bookings (check_in_date);
 
-CREATE INDEX IF NOT EXISTS idx_consultations_doctor_slot
-    ON consultations (doctor_id, consultation_date, start_time);
+CREATE INDEX IF NOT EXISTS idx_rms_consultations_doctor_slot
+    ON rms_consultations (doctor_id, consultation_date, start_time);
 
 -- Prevents the same physician being booked twice into one slot.
 DO $$
@@ -187,14 +190,14 @@ BEGIN
         SELECT 1 FROM pg_indexes WHERE indexname = 'uq_consultation_doctor_slot'
     ) THEN
         CREATE UNIQUE INDEX uq_consultation_doctor_slot
-            ON consultations (doctor_id, consultation_date, start_time)
+            ON rms_consultations (doctor_id, consultation_date, start_time)
             WHERE status NOT IN ('cancelled', 'no_show');
         RAISE NOTICE 'Added unique index uq_consultation_doctor_slot';
     END IF;
 EXCEPTION WHEN unique_violation THEN
     RAISE WARNING 'Existing duplicate consultation slots prevent uq_consultation_doctor_slot. '
                   'Find them with: SELECT doctor_id, consultation_date, start_time, COUNT(*) '
-                  'FROM consultations WHERE status NOT IN (''cancelled'',''no_show'') '
+                  'FROM rms_consultations WHERE status NOT IN (''cancelled'',''no_show'') '
                   'GROUP BY 1,2,3 HAVING COUNT(*) > 1;';
 END $$;
 

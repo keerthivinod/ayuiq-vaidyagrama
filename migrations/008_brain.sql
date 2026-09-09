@@ -7,7 +7,8 @@
 CREATE TABLE IF NOT EXISTS brain_conversations (
   id           UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id    TEXT         NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  user_id      UUID         REFERENCES users(id) ON DELETE SET NULL,
+  -- References staff_users, not `users`, which does not exist.
+  user_id      UUID         REFERENCES staff_users(id) ON DELETE SET NULL,
   title        TEXT         NOT NULL DEFAULT 'New conversation',
   created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()

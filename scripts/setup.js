@@ -139,20 +139,87 @@ async function runMigrations() {
     await pool.query('SELECT 1');
     print('Connected', 'success');
 
+    // Applied-migration ledger.
+    //
+    // Every migration was previously re-executed on each run with no record
+    // of what had already been applied, which meant unguarded statements
+    // re-ran indefinitely and a partially-failed run left no trace of how
+    // far it had got. A schema_migrations table is declared inside
+    // migrations/001, but nothing ever wrote to it.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version     TEXT PRIMARY KEY,
+        filename    TEXT NOT NULL,
+        checksum    TEXT NOT NULL,
+        applied_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        duration_ms INTEGER
+      )
+    `);
+
+    const applied = new Map(
+      (await pool.query('SELECT version, filename, checksum FROM schema_migrations')).rows
+        .map(r => [r.version, r])
+    );
+
     const migrationsDir = path.join(ROOT, 'migrations');
     const files = fs.readdirSync(migrationsDir)
       .filter(f => f.endsWith('.sql'))
       .sort();
 
+    let appliedCount = 0;
+    let skippedCount = 0;
+
     for (const file of files) {
       const version = file.split('_')[0];
-      print(`Running migration: ${file}`, 'info');
       const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
-      await pool.query(sql);
-      print(`Migration ${version} applied`, 'success');
+      const checksum = crypto.createHash('sha256').update(sql).digest('hex').slice(0, 16);
+
+      const prior = applied.get(version);
+      if (prior) {
+        // A changed checksum means an already-applied migration was edited
+        // afterwards. The database will not match the file, so say so
+        // rather than pretending everything is in order.
+        if (prior.checksum !== checksum) {
+          print(
+            `Migration ${version} (${file}) has changed since it was applied. `
+            + 'The database no longer matches this file. Write a NEW migration '
+            + 'instead of editing an applied one.',
+            'warn'
+          );
+        }
+        skippedCount++;
+        continue;
+      }
+
+      print(`Applying migration: ${file}`, 'info');
+      const started = Date.now();
+
+      // Each migration runs in its own transaction, so a failure rolls that
+      // file back cleanly instead of leaving the schema half-migrated.
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(sql);
+        await client.query(
+          `INSERT INTO schema_migrations (version, filename, checksum, duration_ms)
+           VALUES ($1, $2, $3, $4)`,
+          [version, file, checksum, Date.now() - started]
+        );
+        await client.query('COMMIT');
+        print(`Migration ${version} applied (${Date.now() - started}ms)`, 'success');
+        appliedCount++;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw new Error(`Migration ${file} failed and was rolled back: ${err.message}`);
+      } finally {
+        client.release();
+      }
     }
 
-    print('\nAll migrations complete. Database is ready.', 'success');
+    print(
+      `\nMigrations complete: ${appliedCount} applied, ${skippedCount} already up to date.`,
+      'success'
+    );
   } catch (err) {
     print(`Migration failed: ${err.message}`, 'error');
     console.error(err);

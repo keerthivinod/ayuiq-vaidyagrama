@@ -504,7 +504,7 @@ function buildRouter(db) {
 
       // Prevent double-booking the same physician slot.
       const slotClash = await client.query(`
-        SELECT 1 FROM consultations
+        SELECT 1 FROM rms_consultations
         WHERE doctor_id = $1
           AND consultation_date = $2
           AND start_time = $3
@@ -521,7 +521,7 @@ function buildRouter(db) {
       }
 
       await client.query(`
-        INSERT INTO consultations (
+        INSERT INTO rms_consultations (
           consultation_reference, guest_name, guest_email, guest_phone,
           doctor_id, consultation_type_id, consultation_date, start_time,
           duration_minutes, platform, chief_complaint, fee_inr, fee_usd, status
@@ -742,7 +742,7 @@ function buildRouter(db) {
     try {
       const result = await db.query(`
         SELECT c.*, d.full_name AS doctor_name
-        FROM consultations c
+        FROM rms_consultations c
         LEFT JOIN doctors d ON c.doctor_id = d.id
         ORDER BY c.consultation_date DESC
         LIMIT $1 OFFSET $2
@@ -937,7 +937,7 @@ function buildRouter(db) {
       // generated the full grid and ignored existing bookings entirely,
       // so patients were routinely offered slots that were gone.
       const taken = await db.query(
-        `SELECT start_time FROM consultations
+        `SELECT start_time FROM rms_consultations
          WHERE doctor_id = $1 AND consultation_date = $2
            AND status NOT IN ('cancelled', 'no_show')`,
         [req.params.id, date]

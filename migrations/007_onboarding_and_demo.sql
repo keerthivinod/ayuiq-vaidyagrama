@@ -21,7 +21,14 @@ ALTER TABLE onboarding_steps
 
 -- ── Ensure users have is_active flag ─────────────────────────
 
-ALTER TABLE users
+-- The staff table is `staff_users`; a table called `users` has never
+-- existed in this schema. "ALTER TABLE users" raised
+-- 'relation "users" does not exist' and aborted the migration run here,
+-- so nothing from 007 onward had ever reached a database.
+--
+-- staff_users.is_active is already defined in 001, so this is a no-op
+-- retained only to keep the file's intent explicit.
+ALTER TABLE staff_users
   ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- ── Trial plan in subscription_plans ─────────────────────────
@@ -44,7 +51,9 @@ ON CONFLICT (name) DO NOTHING;
 CREATE OR REPLACE VIEW v_health_table_check AS
 SELECT
   (SELECT COUNT(*) FROM tenants)      AS tenants_count,
-  (SELECT COUNT(*) FROM users)        AS users_count,
+  -- The staff table is `staff_users`; `users` has never existed, and
+  -- this view aborted the whole migration run at file 007.
+  (SELECT COUNT(*) FROM staff_users)  AS users_count,
   (SELECT COUNT(*) FROM cases)        AS cases_count,
   (SELECT COUNT(*) FROM messages)     AS messages_count,
   (SELECT COUNT(*) FROM draft_replies) AS drafts_count;
