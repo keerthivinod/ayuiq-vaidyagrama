@@ -1,9 +1,85 @@
 import './style.css';
+// Fixtures for the views not yet wired to the API. Each such view renders
+// a visible "demo data" banner — see UNCONNECTED_VIEWS below.
+// DRAFT_APPROVALS and NOTIFICATIONS are gone from this list because the
+// approvals queue and notification drawer now read live data.
 import {
-  CASES, DRAFT_APPROVALS, PAYMENTS, CONSULTATIONS, TAXI_BOOKINGS,
-  OCCUPANCY, FOLLOWUPS, STAFF, NOTIFICATIONS, TEMPLATES, AUTOMATIONS,
+  CASES, PAYMENTS, CONSULTATIONS, TAXI_BOOKINGS,
+  OCCUPANCY, FOLLOWUPS, STAFF, TEMPLATES, AUTOMATIONS,
   INTEGRATIONS, SETTINGS, INSIGHTS_DATA, AUDIT_LOGS,
 } from './data';
+import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
+import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
+
+// ============================================================
+// LIVE DATA
+//
+// This dashboard previously made no network calls at all: every view
+// rendered fixtures from data.ts, and "Approve & Send" removed a row from
+// the DOM and showed a success toast without contacting the server. Staff
+// had no way to tell demo data from real patients.
+//
+// The supervision loop — dashboard, cases, approvals, notifications — now
+// reads from the API. Views still backed by fixtures render a visible
+// banner saying so, so nothing is mistaken for live patient data.
+// ============================================================
+
+const live: {
+  cases: CaseSummary[];
+  drafts: DraftReply[];
+  notifications: Record<string, any>[];
+  connected: boolean;
+} = { cases: [], drafts: [], notifications: [], connected: false };
+
+/** Renders the "demo data" banner into a view that is not yet wired up. */
+function demoBanner(what: string): string {
+  return `<div class="demo-banner" style="
+      background:#fff4e5;border:1px solid #ffd8a8;color:#8a5a00;
+      padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px">
+      <strong>Demo data.</strong> ${escapeHtml(what)} is not yet connected to the
+      live database. Figures here are illustrative and must not be used for
+      clinical or financial decisions.
+    </div>`;
+}
+
+/** Surfaces a load failure in the view rather than leaving it blank. */
+function errorPanel(message: string, retryFn?: string): string {
+  return `<div style="
+      background:#fdecec;border:1px solid #f5c2c2;color:#9b1c1c;
+      padding:14px;border-radius:8px;font-size:13px">
+      <strong>Could not load.</strong> ${escapeHtml(message)}
+      ${retryFn ? `<button class="btn btn-sm" style="margin-left:10px" onclick="${retryFn}">Retry</button>` : ''}
+    </div>`;
+}
+
+function describeError(err: unknown): string {
+  return err instanceof ApiError ? err.message : 'Unexpected error.';
+}
+
+/** Relative time for API timestamps, e.g. "14 mins ago". */
+function timeAgo(iso?: string): string {
+  if (!iso) return '';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const mins = Math.round((Date.now() - then) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+function initials(name?: string): string {
+  return String(name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+}
+
+const AVATAR_COLOURS = ['#8957e5', '#1f6feb', '#238636', '#d29922', '#da3633', '#0f766e'];
+function avatarColour(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  return AVATAR_COLOURS[Math.abs(hash) % AVATAR_COLOURS.length];
+}
 
 // ============================================================
 // NAVIGATION
@@ -35,6 +111,7 @@ export function navigateTo(view: string) {
     audit: () => renderAuditLog(), settings: renderSettings,
   };
   renders[view]?.();
+  markUnconnected(view);
 }
 
 document.querySelectorAll<HTMLElement>('.nav-item').forEach(item => {
@@ -81,114 +158,190 @@ function statusPill(s: string) { return `<span class="status-pill ${s}">${s.repl
 // NOTIFICATIONS
 // ============================================================
 
+async function loadNotifications() {
+  try {
+    live.notifications = await endpoints.notifications();
+  } catch (err) {
+    // A notification drawer that silently shows nothing is worse than one
+    // that says it could not load: unread escalations would look like none.
+    const list = document.getElementById('notif-list');
+    if (list) list.innerHTML = errorPanel(describeError(err), 'loadNotifications()');
+    return;
+  }
+  renderNotifications();
+}
+
 function renderNotifications() {
-  const list = document.getElementById('notif-list')!;
-  list.innerHTML = NOTIFICATIONS.map(n => `
-    <div class="notif-item ${n.is_read ? 'read' : ''}">
-      <div class="notif-title">${n.title}</div>
-      <div class="notif-body">${n.body}</div>
-      <div class="notif-time">${n.sent_at}</div>
-    </div>`).join('');
-  const unread = NOTIFICATIONS.filter(n => !n.is_read).length;
+  const list = document.getElementById('notif-list');
+  if (!list) return;
+
+  if (live.notifications.length === 0) {
+    list.innerHTML = '<div class="notif-item"><div class="notif-body">No notifications.</div></div>';
+  } else {
+    list.innerHTML = live.notifications.map(n => `
+      <div class="notif-item ${n.is_read ? 'read' : ''} ${n.priority === 'HIGH' || n.priority === 'URGENT' ? 'notif-urgent' : ''}">
+        <div class="notif-title">${escapeHtml(n.title)}</div>
+        <div class="notif-body">${escapeHtml(n.body)}</div>
+        <div class="notif-time">${timeAgo(n.sent_at)}</div>
+      </div>`).join('');
+  }
+
+  const unread = live.notifications.filter(n => !n.is_read).length;
   const badge = document.getElementById('notif-count');
   if (badge) { badge.textContent = String(unread); badge.style.display = unread > 0 ? 'inline-block' : 'none'; }
 }
 
 document.getElementById('notification-bell')?.addEventListener('click', () => {
   const drawer = document.getElementById('notif-drawer')!;
-  drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
-  renderNotifications();
+  const opening = drawer.style.display === 'none';
+  drawer.style.display = opening ? 'block' : 'none';
+  if (opening) loadNotifications();
 });
-document.getElementById('notif-mark-all')?.addEventListener('click', () => {
-  NOTIFICATIONS.forEach(n => n.is_read = true);
-  renderNotifications();
-  toast('All notifications marked as read');
+
+document.getElementById('notif-mark-all')?.addEventListener('click', async () => {
+  try {
+    await endpoints.markAllNotificationsRead();
+    await loadNotifications();
+    toast('All notifications marked as read');
+  } catch (err) {
+    // Previously this only mutated the in-memory array, so the badge
+    // cleared while the server still held them unread — they reappeared
+    // on the next page load with no explanation.
+    toast(`Could not mark as read: ${describeError(err)}`, 'warning');
+  }
 });
 
 // ============================================================
 // DASHBOARD
 // ============================================================
 
-function renderDashboard() {
-  const slaBreach = CASES.filter(c => c.sla_breached).length;
-  const highCount = CASES.filter(c => c.priority === 'HIGH').length;
-  const medCount = CASES.filter(c => c.priority === 'MEDIUM').length;
-  (document.getElementById('kpi-high') as HTMLElement).textContent = String(highCount);
-  (document.getElementById('kpi-medium') as HTMLElement).textContent = String(medCount);
-  (document.getElementById('kpi-sla') as HTMLElement).textContent = String(slaBreach);
-  (document.getElementById('kpi-payment') as HTMLElement).textContent = String(PAYMENTS.length);
-  (document.getElementById('kpi-pending') as HTMLElement).textContent = String(DRAFT_APPROVALS.length);
-  (document.getElementById('kpi-arrivals') as HTMLElement).textContent = '2';
-  (document.getElementById('kpi-followups') as HTMLElement).textContent = String(FOLLOWUPS.filter(f => f.status === 'PENDING').length);
-  (document.getElementById('kpi-active') as HTMLElement).textContent = String(CASES.filter(c => c.status === 'treatment_stay').length);
-  (document.getElementById('badge-cases') as HTMLElement).textContent = String(CASES.length);
-  (document.getElementById('badge-approvals') as HTMLElement).textContent = String(DRAFT_APPROVALS.length);
-  (document.getElementById('badge-payments') as HTMLElement).textContent = String(PAYMENTS.length);
-  (document.getElementById('badge-taxi') as HTMLElement).textContent = String(TAXI_BOOKINGS.filter(t => t.status === 'requested').length);
-  (document.getElementById('badge-followups') as HTMLElement).textContent = String(FOLLOWUPS.filter(f => f.status === 'PENDING').length);
+async function renderDashboard() {
+  const setText = (id: string, value: string | number) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(value);
+  };
+
+  let stats;
+  try {
+    // One authoritative call rather than counting fixture arrays. The old
+    // version derived every KPI from data.ts, so the SLA-breach tile and
+    // the pending-approval count were fiction.
+    [stats, live.cases, live.drafts] = await Promise.all([
+      endpoints.stats(),
+      endpoints.cases('?limit=50'),
+      endpoints.drafts(),
+    ]);
+    live.connected = true;
+  } catch (err) {
+    live.connected = false;
+    const feed = document.getElementById('live-feed');
+    if (feed) feed.innerHTML = errorPanel(describeError(err), 'renderDashboard()');
+    return;
+  }
+
+  setText('kpi-high', stats.high_priority);
+  setText('kpi-medium', stats.medium_priority);
+  setText('kpi-sla', stats.sla_breaches);
+  setText('kpi-pending', stats.pending_approvals);
+  setText('kpi-arrivals', stats.upcoming_arrivals);
+  setText('kpi-followups', stats.pending_followups);
+  setText('kpi-active', stats.active_patients);
+  setText('kpi-payment', PAYMENTS.length); // payments view not yet wired
+
+  setText('badge-cases', live.cases.length);
+  setText('badge-approvals', stats.pending_approvals);
+  setText('badge-payments', PAYMENTS.length);
+  setText('badge-taxi', TAXI_BOOKINGS.filter(t => t.status === 'requested').length);
+  setText('badge-followups', stats.pending_followups);
+
+  // An SLA breach means a patient has waited past the promised response
+  // window with no reply. It leads the feed regardless of recency.
+  const ordered = [...live.cases].sort((a, b) => Number(!!b.sla_breached) - Number(!!a.sla_breached));
 
   const feed = document.getElementById('live-feed')!;
-  feed.innerHTML = CASES.slice(0, 7).map(c => `
-    <div class="feed-item ${c.sla_breached ? 'sla-breach' : ''}" style="cursor:pointer" onclick="openCase('${c.id}')">
-      <div class="feed-avatar" style="background:${c.color}">${c.initials}</div>
-      <div class="feed-body">
-        <div class="feed-name">${c.name}${c.sla_breached ? ' <span class="sla-tag">⚠️ SLA</span>' : ''}<span class="feed-country">${c.country}</span></div>
-        <div class="feed-preview">${c.condition} · ${channelIcon(c.channel)} ${c.channel}</div>
-      </div>
-      <div class="feed-meta">
-        <span class="feed-time">${c.lastMsg}</span>
-        ${priorityBadge(c.priority)}
-      </div>
-    </div>`).join('');
+  feed.innerHTML = ordered.length === 0
+    ? '<div class="feed-item"><div class="feed-body">No open cases.</div></div>'
+    : ordered.slice(0, 8).map(c => `
+      <div class="feed-item ${c.sla_breached ? 'sla-breach' : ''}" style="cursor:pointer" onclick="openCase('${escapeHtml(c.id)}')">
+        <div class="feed-avatar" style="background:${avatarColour(c.id)}">${escapeHtml(initials(c.name))}</div>
+        <div class="feed-body">
+          <div class="feed-name">${escapeHtml(c.name)}${c.sla_breached ? ' <span class="sla-tag">SLA</span>' : ''}<span class="feed-country">${escapeHtml(c.country || '')}</span></div>
+          <div class="feed-preview">${escapeHtml(c.health_condition || 'No condition recorded')} · ${escapeHtml(c.channel || '')}</div>
+        </div>
+        <div class="feed-meta">
+          <span class="feed-time">${timeAgo(c.updated_at)}</span>
+          ${priorityBadge(c.priority || 'MEDIUM')}
+        </div>
+      </div>`).join('');
 
-  const stages = document.getElementById('pipeline-stages')!;
-  stages.innerHTML = INSIGHTS_DATA.conversionStages.map(s => `
-    <div class="pipeline-stage">
-      <div class="stage-dot" style="background:${s.color}"></div>
-      <div class="stage-label">${s.label}</div>
-      <div class="stage-count">${s.count}</div>
-    </div>`).join('');
+  const stages = document.getElementById('pipeline-stages');
+  if (stages) {
+    // Funnel counts come from the live case set rather than a fixture.
+    const counts = new Map<string, number>();
+    for (const c of live.cases) counts.set(c.status, (counts.get(c.status) || 0) + 1);
+
+    stages.innerHTML = INSIGHTS_DATA.conversionStages.map(stage => {
+      const count = counts.get(stage.label.toLowerCase().replace(/ /g, '_')) ?? 0;
+      return `
+        <div class="pipeline-stage">
+          <div class="stage-dot" style="background:${stage.color}"></div>
+          <div class="stage-label">${escapeHtml(stage.label)}</div>
+          <div class="stage-count">${count}</div>
+        </div>`;
+    }).join('');
+  }
 }
 
 // ============================================================
 // CASES TABLE
 // ============================================================
 
-function renderCases(filterStatus = '', filterPriority = '', filterChannel = '', search = '') {
-  let data = CASES;
-  if (filterStatus) data = data.filter(c => c.status === filterStatus);
-  if (filterPriority) data = data.filter(c => c.priority === filterPriority);
-  if (filterChannel) data = data.filter(c => c.channel === filterChannel);
-  if (search) data = data.filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    c.condition.toLowerCase().includes(search.toLowerCase()) ||
-    c.country.toLowerCase().includes(search.toLowerCase())
-  );
+async function renderCases(filterStatus = '', filterPriority = '', filterChannel = '', search = '') {
+  const container = document.getElementById('cases-table-container');
+  if (!container) return;
 
-  const container = document.getElementById('cases-table-container')!;
+  // Filtering happens server-side so the browser never holds more of the
+  // patient register than the person is actually looking at.
+  const params = new URLSearchParams();
+  if (filterStatus) params.set('status', filterStatus);
+  if (filterPriority) params.set('priority', filterPriority);
+  if (filterChannel) params.set('channel', filterChannel);
+  if (search) params.set('search', search);
+  params.set('limit', '100');
+
+  try {
+    live.cases = await endpoints.cases(`?${params.toString()}`);
+  } catch (err) {
+    container.innerHTML = errorPanel(describeError(err), 'applyFilters()');
+    return;
+  }
+
+  if (live.cases.length === 0) {
+    container.innerHTML = '<p style="padding:24px;color:var(--text-muted)">No cases match these filters.</p>';
+    return;
+  }
+
   container.innerHTML = `
     <table class="cases-table">
       <thead><tr>
         <th>Patient</th><th>Country / City</th><th>Condition</th><th>Channel</th>
-        <th>Referral</th><th>Persona</th><th>Priority</th><th>Status</th><th>Last Message</th>
+        <th>Priority</th><th>Status</th><th>Last Update</th>
       </tr></thead>
       <tbody>
-        ${data.map(c => `
-          <tr onclick="openCase('${c.id}')" class="${c.sla_breached ? 'sla-row' : ''}">
+        ${live.cases.map(c => `
+          <tr onclick="openCase('${escapeHtml(c.id)}')" class="${c.sla_breached ? 'sla-row' : ''}">
             <td class="patient-name">
               <div style="display:flex;align-items:center;gap:8px">
-                <div class="feed-avatar" style="background:${c.color};width:28px;height:28px;font-size:11px">${c.initials}</div>
-                ${c.name}${c.sla_breached ? ' <span class="sla-tag">⚠️</span>' : ''}
+                <div class="feed-avatar" style="background:${avatarColour(c.id)};width:28px;height:28px;font-size:11px">${escapeHtml(initials(c.name))}</div>
+                ${escapeHtml(c.name)}${c.sla_breached ? ' <span class="sla-tag">SLA</span>' : ''}
               </div>
             </td>
-            <td>${c.country}<br><span style="color:var(--text-muted);font-size:11px">${c.city}</span></td>
-            <td>${c.condition}</td>
-            <td>${channelIcon(c.channel)} ${c.channel}</td>
-            <td><span style="font-size:11px;color:var(--text-muted)">${(c.referral_source||'').replace(/_/g,' ')}</span></td>
-            <td><span style="font-size:11px;color:var(--text-muted)">${c.persona}</span></td>
-            <td>${priorityBadge(c.priority)}</td>
+            <td>${escapeHtml(c.country || '')}<br><span style="color:var(--text-muted);font-size:11px">${escapeHtml(c.city || '')}</span></td>
+            <td>${escapeHtml(c.health_condition || '')}</td>
+            <td>${channelIcon(c.channel || '')} ${escapeHtml(c.channel || '')}</td>
+            <td>${priorityBadge(c.priority || 'MEDIUM')}</td>
             <td>${statusPill(c.status)}</td>
-            <td style="color:var(--text-muted)">${c.lastMsg}</td>
+            <td style="color:var(--text-muted)">${timeAgo(c.updated_at)}</td>
           </tr>`).join('')}
       </tbody>
     </table>`;
@@ -206,54 +359,153 @@ document.getElementById('filter-status')?.addEventListener('change', applyFilter
 document.getElementById('filter-priority')?.addEventListener('change', applyFilters);
 document.getElementById('filter-channel')?.addEventListener('change', applyFilters);
 document.getElementById('case-search')?.addEventListener('input', applyFilters);
-document.getElementById('export-cases-btn')?.addEventListener('click', () => exportCSV(CASES as unknown as Record<string, unknown>[], 'vaidyagrama_cases.csv'));
+document.getElementById('export-cases-btn')?.addEventListener('click', () => {
+  // Exports what is currently on screen. This previously exported the
+  // demo fixtures regardless of what the user was looking at.
+  if (live.cases.length === 0) { toast('Nothing to export.', 'warning'); return; }
+  exportCSV(live.cases as unknown as Record<string, unknown>[], 'vaidyagrama_cases.csv');
+});
 
 // ============================================================
 // APPROVALS
 // ============================================================
 
-function renderApprovals() {
-  const container = document.getElementById('approvals-list')!;
-  container.innerHTML = DRAFT_APPROVALS.map(d => `
-    <div class="approval-card" id="approval-${d.id}">
+async function renderApprovals() {
+  const container = document.getElementById('approvals-list');
+  if (!container) return;
+
+  try {
+    live.drafts = await endpoints.drafts();
+  } catch (err) {
+    container.innerHTML = errorPanel(describeError(err), 'renderApprovals()');
+    return;
+  }
+
+  if (live.drafts.length === 0) {
+    container.innerHTML = '<p style="padding:24px;color:var(--text-muted)">No drafts awaiting review.</p>';
+    return;
+  }
+
+  container.innerHTML = live.drafts.map(d => {
+    const confidence = typeof d.confidence_score === 'number' ? Math.round(d.confidence_score) : null;
+
+    // Confidence and tier are what the autonomy engine decided. Showing
+    // them lets staff calibrate how closely to read a draft instead of
+    // treating every one identically — an 'escalate' draft is one the AI
+    // itself judged unsafe to send, and needs the most scrutiny.
+    const confidenceTag = confidence === null
+      ? ''
+      : `<span class="ai-tag" title="Autonomy confidence score">Confidence ${confidence}%</span>`;
+
+    const tierTag = d.autonomy_tier === 'escalate'
+      ? '<span class="ai-tag" style="background:#fdecec;color:#9b1c1c" title="The AI declined to answer this — a human reply is required">AI escalated</span>'
+      : '';
+
+    const reasons = Array.isArray(d.decision_reasons) && d.decision_reasons.length > 0
+      ? `<details style="margin-top:8px;font-size:12px;color:var(--text-muted)">
+           <summary style="cursor:pointer">Why this score?</summary>
+           <ul style="margin:6px 0 0 18px">${d.decision_reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
+         </details>`
+      : '';
+
+    return `
+    <div class="approval-card" id="approval-${escapeHtml(d.id)}">
       <div class="approval-header">
         <div>
           <div class="approval-patient">
-            <span style="display:inline-flex;align-items:center;gap:8px">
-              ${priorityBadge(d.priority)} ${d.patient} · ${d.country}
-            </span>
+            ${priorityBadge(d.priority || 'MEDIUM')} ${escapeHtml(d.name || 'Unknown patient')}
+            ${d.country ? `· ${escapeHtml(d.country)}` : ''}
           </div>
-          <div class="approval-meta">${d.condition} · ${d.persona} · Generated ${d.generated}</div>
+          <div class="approval-meta">
+            ${escapeHtml(d.health_condition || 'No condition recorded')} · via ${escapeHtml(d.channel || 'unknown channel')} · generated ${timeAgo(d.created_at)}
+          </div>
         </div>
-        <div class="ai-tags">${d.tags.map(t => `<span class="ai-tag">🤖 ${t}</span>`).join('')}</div>
+        <div class="ai-tags">${tierTag}${confidenceTag}</div>
       </div>
       <div class="approval-body">
         <div class="draft-label">AI Draft Response</div>
-        <div class="draft-content" id="draft-view-${d.id}">${d.draft.replace(/\n/g,'<br>')}</div>
-        <textarea class="draft-editable" id="draft-edit-${d.id}" style="display:none">${d.draft}</textarea>
+        <div class="draft-content" id="draft-view-${escapeHtml(d.id)}" style="white-space:pre-wrap">${escapeHtml(d.ai_generated_content)}</div>
+        <textarea class="draft-editable" id="draft-edit-${escapeHtml(d.id)}" style="display:none">${escapeHtml(d.ai_generated_content)}</textarea>
         <div class="approval-actions">
-          <button class="btn btn-primary" onclick="approveReply('${d.id}')">✅ Approve & Send</button>
-          <button class="btn" onclick="editReply('${d.id}')">✏️ Edit Draft</button>
-          <button class="btn btn-danger" onclick="rejectReply('${d.id}')">✕ Reject</button>
+          <button class="btn btn-primary" onclick="approveReply('${escapeHtml(d.id)}')">Approve &amp; Send</button>
+          <button class="btn" onclick="editReply('${escapeHtml(d.id)}')">Edit Draft</button>
+          <button class="btn btn-danger" onclick="rejectReply('${escapeHtml(d.id)}')">Reject</button>
         </div>
+        ${reasons}
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
-(window as any).approveReply = (id: string) => {
-  document.getElementById(`approval-${id}`)?.remove();
-  toast('✅ Response approved and queued for sending.');
+(window as any).approveReply = async (id: string) => {
+  const card = document.getElementById(`approval-${id}`);
+  const buttons = card?.querySelectorAll<HTMLButtonElement>('button') ?? [];
+  buttons.forEach(b => { b.disabled = true; });
+
+  const approveBtn = buttons[0];
+  if (approveBtn) approveBtn.textContent = 'Sending…';
+
+  // If the draft was edited, send the edited text — not the original.
+  const editor = document.getElementById(`draft-edit-${id}`) as HTMLTextAreaElement | null;
+  const view = document.getElementById(`draft-view-${id}`);
+  const wasEdited = editor && view && (editor.style.display !== 'none' || editor.dataset.dirty === '1');
+  const content = wasEdited ? editor!.value : undefined;
+
+  try {
+    const result = await endpoints.approveDraft(id, content);
+
+    // The API reports delivery separately from success, because approval
+    // used to update the record without contacting the patient at all.
+    // The card is only removed once the message has actually gone out.
+    if (result.delivered) {
+      card?.remove();
+      toast(`Sent to patient via ${result.channel || 'their preferred channel'}.`);
+      renderDashboard();
+    } else {
+      buttons.forEach(b => { b.disabled = false; });
+      if (approveBtn) approveBtn.textContent = 'Approve & Send';
+      toast('Approved, but delivery did not complete. The draft stays in the queue.', 'warning');
+    }
+  } catch (err) {
+    buttons.forEach(b => { b.disabled = false; });
+    if (approveBtn) approveBtn.textContent = 'Approve & Send';
+
+    // The draft must remain visible on failure. Removing it optimistically
+    // would leave a patient with no reply and no one aware of it.
+    toast(`Not sent: ${describeError(err)}`, 'warning');
+  }
 };
-(window as any).rejectReply = (id: string) => {
-  document.getElementById(`approval-${id}`)?.remove();
-  toast('Draft rejected.', 'warning');
+
+(window as any).rejectReply = async (id: string) => {
+  const reason = window.prompt('Why is this draft being rejected? (helps the AI improve)') ?? undefined;
+  if (reason === undefined) return; // cancelled
+
+  const card = document.getElementById(`approval-${id}`);
+  try {
+    await endpoints.rejectDraft(id, reason);
+    card?.remove();
+    toast('Draft rejected. Please reply to this patient manually.', 'warning');
+    renderDashboard();
+  } catch (err) {
+    toast(`Could not reject: ${describeError(err)}`, 'warning');
+  }
 };
+
 (window as any).editReply = (id: string) => {
   const view = document.getElementById(`draft-view-${id}`);
   const edit = document.getElementById(`draft-edit-${id}`) as HTMLTextAreaElement;
-  if (view && edit) {
-    if (view.style.display !== 'none') { view.style.display = 'none'; edit.style.display = 'block'; edit.focus(); }
-    else { view.style.display = 'block'; view.innerHTML = edit.value.replace(/\n/g,'<br>'); edit.style.display = 'none'; toast('Draft updated. Click Approve to send.', 'warning'); }
+  if (!view || !edit) return;
+
+  if (view.style.display !== 'none') {
+    view.style.display = 'none';
+    edit.style.display = 'block';
+    edit.focus();
+  } else {
+    edit.dataset.dirty = '1';
+    view.style.display = 'block';
+    view.textContent = edit.value;
+    edit.style.display = 'none';
+    toast('Draft updated. Click Approve & Send to deliver it.', 'warning');
   }
 };
 
@@ -834,13 +1086,72 @@ document.getElementById('case-modal')?.addEventListener('click', (e) => { if (e.
 
 // Make navigateTo available globally for onclick handlers
 (window as any).navigateTo = navigateTo;
+(window as any).renderDashboard = renderDashboard;
+(window as any).renderApprovals = renderApprovals;
+(window as any).applyFilters = applyFilters;
+(window as any).loadNotifications = loadNotifications;
+
+// ============================================================
+// DEMO-DATA DISCLOSURE
+//
+// These views still render fixtures from data.ts. Each gets a visible
+// banner so nobody mistakes illustrative numbers for live patient,
+// clinical or financial data. Remove a view's entry as it is wired up.
+// ============================================================
+
+const UNCONNECTED_VIEWS: Record<string, { container: string; label: string }> = {
+  payments:      { container: 'payments-list',     label: 'Payment monitoring' },
+  journey:       { container: 'journey-container',  label: 'Patient journey' },
+  consultations: { container: 'consultations-list', label: 'Consultation management' },
+  taxi:          { container: 'taxi-list',          label: 'Taxi coordination' },
+  occupancy:     { container: 'occupancy-container', label: 'Occupancy and revenue' },
+  followups:     { container: 'followups-list',     label: 'Post-discharge follow-ups' },
+  insights:      { container: 'insights-container', label: 'Operational analytics' },
+  knowledge:     { container: 'knowledge-list',     label: 'Knowledge base' },
+  templates:     { container: 'templates-list',     label: 'Response templates' },
+  automations:   { container: 'automations-list',   label: 'Automations' },
+  staff:         { container: 'staff-list',         label: 'Staff management' },
+  integrations:  { container: 'integrations-list',  label: 'Integrations' },
+  audit:         { container: 'audit-list',         label: 'Audit log' },
+};
+
+function markUnconnected(view: string) {
+  const spec = UNCONNECTED_VIEWS[view];
+  if (!spec) return;
+
+  const container = document.getElementById(spec.container);
+  if (!container || container.querySelector('.demo-banner')) return;
+
+  container.insertAdjacentHTML('afterbegin', demoBanner(spec.label));
+}
 
 // ============================================================
 // INIT
+//
+// Nothing renders until a session exists. The console previously showed
+// the full staff interface — cases, patient details, payments, audit
+// log — to anyone who opened the page, with no sign-in of any kind.
 // ============================================================
 
-renderDashboard();
-renderCases();
-renderApprovals();
-renderPayments();
-renderNotifications();
+async function startConsole() {
+  renderUserBadge(document.getElementById('user-badge'));
+
+  await Promise.all([
+    renderDashboard(),
+    renderApprovals(),
+    loadNotifications(),
+  ]);
+  renderCases();
+  renderPayments();
+
+  // Poll the supervision surface so an escalation raised while a
+  // coordinator is looking at another view still reaches them.
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      renderDashboard();
+      loadNotifications();
+    }
+  }, 60_000);
+}
+
+initAuthGate(() => { startConsole(); });

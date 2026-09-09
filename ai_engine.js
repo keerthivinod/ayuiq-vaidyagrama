@@ -318,13 +318,24 @@ async function generateDraftResponse(db, caseId, incomingMessage, knowledgeBase,
     purpose: 'draft_generation',
   });
 
-  // Store draft for staff approval
+  // Store draft for staff approval.
+  //
+  // The id is captured here and threaded into the autonomy decision below.
+  // It was previously discarded (no RETURNING clause), so draftReplyId was
+  // always null: autonomy_decisions rows could not be linked back to the
+  // draft they described, auto-send could not mark the draft SENT, and the
+  // confidence score was never written to the row staff actually review.
+  let draftReplyId = options.draftReplyId || null;
+
   if (db) {
     try {
-      await db.query(
-        'INSERT INTO draft_replies (case_id, ai_generated_content, status) VALUES ($1, $2, $3)',
-        [caseId, draftContent, 'PENDING']
+      const inserted = await db.query(
+        `INSERT INTO draft_replies (case_id, tenant_id, ai_generated_content, status)
+         VALUES ($1, $2, $3, 'PENDING')
+         RETURNING id`,
+        [caseId, tenantId, draftContent]
       );
+      draftReplyId = inserted.rows[0]?.id || draftReplyId;
     } catch (err) {
       logger.error('Failed to store draft', { error: err.message, case_id: caseId });
     }
@@ -348,7 +359,6 @@ async function generateDraftResponse(db, caseId, incomingMessage, knowledgeBase,
   let autonomyResult = null;
   try {
     const autonomy      = getAutonomy();
-    const draftReplyId  = options.draftReplyId || null; // caller may pass this after draft insert
     const isNewPatient  = options.isNewPatient  || false;
     const sessionCount  = memoryContext?.sessionContext?.message_count || 0;
     const intents       = memoryContext?.sessionContext?.current_intents || [];
@@ -373,16 +383,52 @@ async function generateDraftResponse(db, caseId, incomingMessage, knowledgeBase,
 
     logger.info('Autonomy result', {
       case_id:    caseId,
+      draft_id:   draftReplyId,
       tier:       autonomyResult.tier,
       confidence: autonomyResult.confidence,
       sent:       autonomyResult.sent,
     });
+
+    // Persist the decision onto the draft itself.
+    //
+    // draft_replies has carried confidence_score, autonomy_tier and
+    // decision_reasons since migration 003, but nothing ever wrote to them:
+    // the draft row was inserted before the autonomy engine ran and never
+    // updated afterwards. Staff reviewing the queue therefore had no
+    // indication of how confident the AI was, or why it declined to send —
+    // which is precisely the signal that tells them how closely to read.
+    if (db && draftReplyId) {
+      try {
+        await db.query(`
+          UPDATE draft_replies
+          SET confidence_score   = $2,
+              autonomy_tier      = $3,
+              auto_send_eligible = $4,
+              decision_reasons   = $5,
+              sent_by            = CASE WHEN $6 THEN 'AI_AUTO' ELSE sent_by END,
+              updated_at         = NOW()
+          WHERE id = $1
+        `, [
+          draftReplyId,
+          autonomyResult.confidence ?? null,
+          autonomyResult.tier || 'suggest',
+          autonomyResult.tier === 'auto_send',
+          JSON.stringify(autonomyResult.reasons || []),
+          !!autonomyResult.sent,
+        ]);
+      } catch (err) {
+        logger.warn('Could not record autonomy decision on draft', {
+          draft_id: draftReplyId, error: err.message,
+        });
+      }
+    }
   } catch (err) {
     logger.warn('Autonomy processing failed (non-fatal)', { error: err.message, case_id: caseId });
   }
 
   return {
     content:   draftContent,
+    draft_id:  draftReplyId,
     autonomy:  autonomyResult,
   };
 }

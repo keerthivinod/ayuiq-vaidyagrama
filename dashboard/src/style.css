@@ -1716,3 +1716,24 @@ body {
 .modal-journey-label { font-size:11px; color:var(--text-secondary); }
 .modal-journey-step.completed .modal-journey-label { color:var(--accent-green-light); }
 .modal-journey-step.current .modal-journey-label { color:var(--accent-gold); }
+
+/* ── Signed-in user badge ─────────────────────────────────── */
+.user-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border, #2a2f3a);
+}
+.user-badge .user-name { font-size: 13px; font-weight: 600; }
+.user-badge .user-role {
+  font-size: 11px;
+  text-transform: capitalize;
+  opacity: .7;
+}
+
+/* An escalation the AI declined to answer must stand out in the drawer. */
+.notif-item.notif-urgent {
+  border-left: 3px solid #da3633;
+  padding-left: 9px;
+}

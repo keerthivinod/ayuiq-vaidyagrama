@@ -113,8 +113,15 @@ function mountRoutes() {
 
   // ── Core API (standard rate limit) ─────────────────────────
   app.use(`${prefix}/cases`,      apiLimiter, require('./routes/cases')(db));
-  app.use(`${prefix}/payments`,   apiLimiter, require('./routes/payments')(db));
-  app.use(`${prefix}/drafts`,     apiLimiter, require('./routes/payments')(db));  // drafts live under payments module
+
+  // The payments module declares its routes as '/payments/...' and
+  // '/drafts/...', so it mounts at the API root rather than under a
+  // segment. It was previously mounted at BOTH `${prefix}/payments` and
+  // `${prefix}/drafts`, producing the doubled paths
+  // /api/v1/payments/payments and /api/v1/drafts/drafts, while
+  // /api/v1/drafts and /api/v1/payments — the paths any client would
+  // reasonably call — returned 404.
+  app.use(prefix,                 apiLimiter, require('./routes/payments')(db));
   app.use(`${prefix}/operations`, apiLimiter, require('./routes/operations')(db));
   app.use(`${prefix}/admin`,      apiLimiter, require('./routes/admin')(db));
   app.use(`${prefix}/rooms`,     apiLimiter, require('./routes/rooms')(db));

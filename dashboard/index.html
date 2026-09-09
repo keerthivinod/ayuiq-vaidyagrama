@@ -117,10 +117,14 @@
         </div>
         <div class="topbar-right">
           <div class="notification-bell" id="notification-bell" title="Notifications">
-            🔔<span class="notif-count" id="notif-count">4</span>
+            🔔<span class="notif-count" id="notif-count" style="display:none">0</span>
           </div>
           <div class="topbar-time" id="live-time"></div>
           <button class="btn btn-sm" id="refresh-btn" title="Refresh Data">🔄 Refresh</button>
+          <!-- Signed-in user and sign-out control. The console had no
+               sign-in of any kind: it rendered the full staff interface,
+               including patient records, to anyone who opened the page. -->
+          <div class="user-badge" id="user-badge"></div>
         </div>
       </header>
 
