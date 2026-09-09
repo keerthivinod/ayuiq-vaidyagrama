@@ -1,0 +1,49 @@
+# ── Dependencies ─────────────────────────────────────────────
+node_modules/
+dashboard/node_modules/
+
+# ── Secrets — NEVER COMMIT ───────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*-key.json
+gcp-sa-key*.json
+credentials.json
+token.json
+
+# ── Build output ─────────────────────────────────────────────
+dist/
+build/
+dashboard/dist/
+*.tsbuildinfo
+
+# ── Logs & runtime ───────────────────────────────────────────
+logs/
+*.log
+npm-debug.log*
+pids/
+*.pid
+
+# ── Backups & dumps (may contain patient data) ───────────────
+backups/
+*.sql.gz
+*.dump
+uploads/
+tmp/
+
+# ── Caches ───────────────────────────────────────────────────
+.ruff_cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+coverage/
+.nyc_output/
+.cache/
+
+# ── Editor / OS ──────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+*.swp

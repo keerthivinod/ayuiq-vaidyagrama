@@ -1,0 +1,14 @@
+steps:
+- name: 'ubuntu'
+  script: |
+    apt-get update && apt-get install -y docker.io
+    service docker start
+    sleep 5
+    docker pull docker.n8n.io/n8nio/n8n:latest
+    docker tag docker.n8n.io/n8nio/n8n:latest us-central1-docker.pkg.dev/vaidyagrama-booking-agent/n8n-repo/n8n:latest
+    docker push us-central1-docker.pkg.dev/vaidyagrama-booking-agent/n8n-repo/n8n:latest
+images:
+- 'us-central1-docker.pkg.dev/vaidyagrama-booking-agent/n8n-repo/n8n:latest'
+options:
+  env:
+    - 'DOCKER_HOST=tcp://127.0.0.1:2375'

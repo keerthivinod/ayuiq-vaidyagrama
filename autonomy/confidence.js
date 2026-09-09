@@ -1,0 +1,322 @@
+/**
+ * AyuIQ — Confidence Scorer
+ *
+ * Produces a 0–100 confidence score for an AI-generated draft.
+ * Higher score = safer to auto-send without human review.
+ *
+ * Score is a weighted sum of five independent signals:
+ *
+ *   Intent type         (30 pts) — Is this a safe/simple intent?
+ *   KB match quality    (20 pts) — Was the answer grounded in verified KB?
+ *   Entity completeness (20 pts) — Do we have enough patient context?
+ *   Message complexity  (15 pts) — Single clear question vs multi-topic?
+ *   Draft quality       (15 pts) — Does the draft itself look confident?
+ *
+ * Public API:
+ *   scoreConfidence(params) → { score, breakdown, reasons }
+ */
+
+// ─────────────────────────────────────────────────────────────
+// INTENT WEIGHTS
+// How safe is it to auto-reply to this type of intent?
+// Scale: 0 (never auto-send) → 10 (always safe to auto-send)
+// ─────────────────────────────────────────────────────────────
+
+const INTENT_SAFETY = {
+  // High safety — factual, no commitment, no personal medical advice
+  faq:                    10,
+  general_info:           10,
+  travel_info:            9,
+  logistics_query:        9,
+  accommodation_query:    8,
+  dietary_query:          8,
+  pricing_inquiry:        7,   // Safe but prices need care
+  treatment_inquiry:      7,
+  schedule_inquiry:       8,
+
+  // Medium safety — needs some context, some risk
+  consultation_request:   5,
+  availability_check:     5,
+  follow_up_inquiry:      6,
+  arrival_update:         6,
+
+  // Low safety — commitments, money, clinical decisions
+  booking_request:        2,
+  booking_confirmation:   0,
+  payment_query:          1,
+  payment_confirmation:   0,
+  medical_advice:         0,
+  complaint:              0,
+  emergency:              0,
+  refund_request:         0,
+
+  // Unknown — be conservative
+  general_inquiry:        4,
+  unknown:                3,
+};
+
+// ─────────────────────────────────────────────────────────────
+// SCORE CONFIDENCE
+//
+// Params:
+//   intents        — string[] detected intents (from session/classifier)
+//   kbChunks       — RAG chunks used (from memory recall)
+//   patientProfile — key_facts + learned_preferences merged object
+//   messageText    — raw patient message text
+//   draftText      — the AI-generated draft
+//   isNewPatient   — boolean: first message ever from this patient?
+//   caseStatus     — current case status string
+//
+// Returns:
+//   { score, breakdown, reasons, is_auto_eligible }
+// ─────────────────────────────────────────────────────────────
+
+function scoreConfidence({
+  intents          = [],
+  kbChunks         = [],
+  patientProfile   = {},
+  messageText      = '',
+  draftText        = '',
+  isNewPatient     = false,
+  caseStatus       = 'inquiry',
+} = {}) {
+  const breakdown = {};
+  const reasons   = [];
+
+  // ── 1. Intent score (30 pts) ──────────────────────────────
+  // Hard block: any blocking intent forces entire score to 0 immediately
+  const blockingIntents = intents.filter(i => (INTENT_SAFETY[i] ?? 3) <= 1);
+  if (blockingIntents.length > 0) {
+    reasons.push(`Blocking intent(s) detected: ${blockingIntents.join(', ')} — auto-send blocked`);
+    return {
+      score: 0,
+      breakdown: { intent: 0, kb: 0, entity: 0, complexity: 0, draft: 0 },
+      reasons,
+      is_auto_eligible: false,
+    };
+  }
+
+  const intentScore = scoreIntents(intents, reasons);
+  breakdown.intent = intentScore;
+
+  // ── 2. KB match quality (20 pts) ─────────────────────────
+  const kbScore = scoreKBMatch(kbChunks, reasons);
+  breakdown.kb = kbScore;
+
+  // ── 3. Entity completeness (20 pts) ──────────────────────
+  const entityScore = scoreEntityCompleteness(patientProfile, caseStatus, reasons);
+  breakdown.entity = entityScore;
+
+  // ── 4. Message complexity (15 pts) ───────────────────────
+  const complexityScore = scoreMessageComplexity(messageText, reasons);
+  breakdown.complexity = complexityScore;
+
+  // ── 5. Draft quality (15 pts) ────────────────────────────
+  const draftScore = scoreDraftQuality(draftText, reasons);
+  breakdown.draft = draftScore;
+
+  // ── Penalties ─────────────────────────────────────────────
+  let penalty = 0;
+
+  if (isNewPatient) {
+    penalty += 20;
+    reasons.push('New patient: first interaction (−20)');
+  }
+
+  if (['booking', 'travel_preparation', 'treatment_stay'].includes(caseStatus)) {
+    // These stages often involve commitments — be more careful
+    penalty += 5;
+    reasons.push(`Case stage "${caseStatus}" requires care (−5)`);
+  }
+
+  // ── Final score ───────────────────────────────────────────
+  const raw = intentScore + kbScore + entityScore + complexityScore + draftScore - penalty;
+  const score = Math.max(0, Math.min(100, Math.round(raw)));
+
+  return {
+    score,
+    breakdown,
+    reasons,
+    is_auto_eligible: score >= 92,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
+// INTENT SCORER
+// Takes the highest-safety intent (best-case) but penalises
+// if any dangerous intent is present at all.
+// ─────────────────────────────────────────────────────────────
+
+function scoreIntents(intents, reasons) {
+  if (!intents || intents.length === 0) {
+    reasons.push('No intents detected (conservative score)');
+    return 12; // 40% of 30
+  }
+
+  // Check for any blocking intents
+  const blockingIntents = intents.filter(i => (INTENT_SAFETY[i] ?? 3) <= 1);
+  if (blockingIntents.length > 0) {
+    reasons.push(`Blocking intent(s) detected: ${blockingIntents.join(', ')}`);
+    return 0;
+  }
+
+  // Take the lowest-safety intent (worst case wins)
+  const minSafety = intents.reduce((min, intent) => {
+    const safety = INTENT_SAFETY[intent] ?? 3;
+    return Math.min(min, safety);
+  }, 10);
+
+  const score = Math.round((minSafety / 10) * 30);
+  const primary = intents[0];
+  reasons.push(`Primary intent "${primary}" → safety ${minSafety}/10`);
+  return score;
+}
+
+// ─────────────────────────────────────────────────────────────
+// KB MATCH QUALITY SCORER
+// High similarity = answer is grounded in verified hospital KB.
+// No KB chunks = AI might be hallucinating.
+// ─────────────────────────────────────────────────────────────
+
+function scoreKBMatch(kbChunks, reasons) {
+  if (!kbChunks || kbChunks.length === 0) {
+    reasons.push('No KB chunks retrieved — answer may not be grounded');
+    return 6; // 30% of 20
+  }
+
+  const avgSimilarity = kbChunks.reduce((sum, c) => sum + (c.similarity || 0), 0) / kbChunks.length;
+
+  let score;
+  if (avgSimilarity >= 0.85)      { score = 20; reasons.push(`Strong KB match (avg similarity ${avgSimilarity.toFixed(2)})`); }
+  else if (avgSimilarity >= 0.75) { score = 16; reasons.push(`Good KB match (avg similarity ${avgSimilarity.toFixed(2)})`); }
+  else if (avgSimilarity >= 0.65) { score = 12; reasons.push(`Moderate KB match (avg similarity ${avgSimilarity.toFixed(2)})`); }
+  else                             { score = 7;  reasons.push(`Weak KB match (avg similarity ${avgSimilarity.toFixed(2)})`); }
+
+  // Bonus for keyword-matched chunks (less reliable than vector)
+  const keywordOnly = kbChunks.every(c => c.method === 'keyword' || c.method === 'ilike');
+  if (keywordOnly) {
+    score = Math.max(0, score - 4);
+    reasons.push('KB match via keyword only (−4)');
+  }
+
+  return score;
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENTITY COMPLETENESS SCORER
+// The more we know about the patient, the more confident we
+// can be that the response is correctly personalised.
+// ─────────────────────────────────────────────────────────────
+
+function scoreEntityCompleteness(profile, caseStatus, reasons) {
+  const facts = { ...(profile.key_facts || profile), ...(profile.learned_preferences || {}) };
+  const known = Object.keys(facts).filter(k => facts[k] !== null && facts[k] !== undefined);
+
+  if (known.length === 0) {
+    reasons.push('No patient facts known yet');
+    return 5;
+  }
+
+  // Key facts that matter most for personalisation
+  const highValueFacts = ['patient_name', 'health_condition', 'arrival_date', 'country'];
+  const presentHighValue = highValueFacts.filter(k => facts[k]).length;
+  const highValueRatio   = presentHighValue / highValueFacts.length;
+
+  const score = Math.round(5 + (highValueRatio * 15)); // 5–20 range
+  reasons.push(`Patient profile: ${known.length} facts known (${presentHighValue}/${highValueFacts.length} key facts)`);
+  return score;
+}
+
+// ─────────────────────────────────────────────────────────────
+// MESSAGE COMPLEXITY SCORER
+// Single clear question = high score. Multi-topic, ambiguous,
+// or very long messages = lower score (more chance of misfire).
+// ─────────────────────────────────────────────────────────────
+
+function scoreMessageComplexity(text, reasons) {
+  if (!text) return 8;
+
+  const words      = text.trim().split(/\s+/).length;
+  const sentences  = text.split(/[.!?]+/).filter(s => s.trim().length > 0).length;
+  const questions  = (text.match(/\?/g) || []).length;
+
+  // Penalise long messages (likely complex / multi-topic)
+  let score = 15;
+
+  if (words > 200) {
+    score -= 8;
+    reasons.push('Long message (>200 words) — higher complexity');
+  } else if (words > 100) {
+    score -= 4;
+    reasons.push('Medium-length message (>100 words)');
+  }
+
+  if (questions >= 3) {
+    score -= 5;
+    reasons.push(`Multiple questions (${questions}) in one message`);
+  } else if (questions === 0 && sentences <= 2) {
+    score += 2;
+    reasons.push('Short, direct statement — simple to answer');
+  }
+
+  return Math.max(0, Math.min(15, score));
+}
+
+// ─────────────────────────────────────────────────────────────
+// DRAFT QUALITY SCORER
+// Detects hedging language, missing details, or signs the LLM
+// was uncertain. Low-quality drafts shouldn't be auto-sent.
+// ─────────────────────────────────────────────────────────────
+
+function scoreDraftQuality(draft, reasons) {
+  if (!draft || draft.length < 20) {
+    reasons.push('Draft is too short or empty');
+    return 0;
+  }
+
+  const draftLower = draft.toLowerCase();
+  let score = 15;
+
+  // Penalty: hedging / uncertainty language
+  const hedgePhrases = [
+    'i\'m not sure', 'i am not sure', 'i don\'t know', 'i do not know',
+    'cannot confirm', 'unable to confirm', 'not certain', 'please verify',
+    'check with our team', 'our team will confirm', 'i\'ll need to check',
+  ];
+  const hedgeCount = hedgePhrases.filter(p => draftLower.includes(p)).length;
+  if (hedgeCount >= 2) {
+    score -= 8;
+    reasons.push(`Draft contains ${hedgeCount} hedging phrases`);
+  } else if (hedgeCount === 1) {
+    score -= 4;
+    reasons.push('Draft contains hedging language');
+  }
+
+  // Penalty: draft explicitly escalates to staff
+  const escalationPhrases = [
+    'our admissions team will contact', 'staff will reach out',
+    'someone will get back to you', 'will be in touch shortly',
+  ];
+  const hasEscalation = escalationPhrases.some(p => draftLower.includes(p));
+  if (hasEscalation) {
+    score -= 6;
+    reasons.push('Draft itself is escalating to staff — not suitable for auto-send');
+  }
+
+  // Penalty: mentions pricing specifics without confidence
+  if (draftLower.includes('price') || draftLower.includes('cost') || draftLower.includes('rate')) {
+    if (!draftLower.includes('approximate') && !draftLower.includes('starting from')) {
+      score -= 3;
+      reasons.push('Draft references pricing — requires care');
+    }
+  }
+
+  // Bonus: warm personal greeting (sign of a well-formed draft)
+  if (/dear\s+\w+|namaste|hello\s+\w+/.test(draftLower)) {
+    score = Math.min(15, score + 2);
+  }
+
+  return Math.max(0, Math.min(15, score));
+}
+
+module.exports = { scoreConfidence, INTENT_SAFETY };

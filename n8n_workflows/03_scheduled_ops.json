@@ -1,0 +1,237 @@
+{
+  "name": "03 — AyuIQ Scheduled Operations (Hourly)",
+  "description": "Runs every hour. Checks SLA breaches, upcoming arrivals, post-discharge follow-ups, and proactive patient outreach.",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 1 }]
+        }
+      },
+      "id": "1",
+      "name": "Hourly Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [0, 300]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.id, p.name, p.country, p.email FROM cases c JOIN patients p ON c.patient_id = p.id WHERE c.status = 'new_inquiry' AND c.first_response_at IS NULL AND c.sla_breached = FALSE AND c.created_at < NOW() - INTERVAL '{{ $env.SLA_RESPONSE_HOURS || 12 }} hours';",
+        "options": {}
+      },
+      "id": "2",
+      "name": "Find SLA Breaches",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 100],
+      "notesInFlow": true,
+      "notes": "FIXED: Uses SLA_RESPONSE_HOURS env var (default 12h) instead of hardcoded 24h."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.length }}", "operation": "larger", "value2": 0 }]
+        }
+      },
+      "id": "3",
+      "name": "Any SLA Breaches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [450, 100]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE cases SET sla_breached = TRUE WHERE id IN ({{ $json.map(r => `'${r.id}'`).join(',') }});"
+      },
+      "id": "4",
+      "name": "Mark SLA Breached",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [650, 60]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO team_notifications (recipient_role, notification_type, title, body, case_id) SELECT 'admissions', 'sla_breach', '⚠️ SLA Breach: ' || name, 'No response sent within {{ $env.SLA_RESPONSE_HOURS || 12 }} hours. Patient from ' || COALESCE(country, 'Unknown') || '. Respond immediately.', id FROM ({{ $json.map(r => `SELECT '${r.id}' AS id, '${r.name}' AS name, '${r.country}' AS country`).join(' UNION ALL ') }}) AS breach_data;"
+      },
+      "id": "5",
+      "name": "Create SLA Notifications",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [850, 60]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.id AS case_id, p.name, p.country, p.email, p.phone, c.room_number, t.flight_number, t.arrival_datetime, t.status AS taxi_status FROM cases c JOIN patients p ON c.patient_id = p.id LEFT JOIN taxi_coordination t ON t.case_id = c.id WHERE c.arrival_request_date = CURRENT_DATE + INTERVAL '1 day' AND c.status IN ('awaiting_travel_details', 'taxi_required', 'taxi_booked', 'booking_confirmed');",
+        "options": {}
+      },
+      "id": "6",
+      "name": "Find Tomorrow's Arrivals",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 300],
+      "notesInFlow": true,
+      "notes": "Checks for patients arriving tomorrow so staff can prepare."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.length }}", "operation": "larger", "value2": 0 }]
+        }
+      },
+      "id": "7",
+      "name": "Any Arrivals Tomorrow?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO team_notifications (recipient_role, notification_type, title, body) VALUES ('reception', 'upcoming_arrival', '🏥 {{ $json.length }} arrival(s) tomorrow', '{{ $json.map((a,i) => `${i+1}. ${a.name} (${a.country||'N/A'}) — Room: ${a.room_number||'TBD'} | Flight: ${a.flight_number||'N/A'} | Taxi: ${a.taxi_status||'Not arranged'}`).join(\"\\n\") }}'), ('medical', 'upcoming_arrival', '🏥 {{ $json.length }} arrival(s) tomorrow — Medical team briefing needed', 'New patients arriving. Please review their intake forms and health conditions.');"
+      },
+      "id": "8",
+      "name": "Notify Reception & Medical",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [650, 300]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.id AS case_id, c.patient_id, p.name, p.email FROM cases c JOIN patients p ON c.patient_id = p.id WHERE c.status = 'discharged' AND c.updated_at < NOW() - INTERVAL '{{ $env.AUTO_FOLLOWUP_DAYS || 7 }} days' AND NOT EXISTS (SELECT 1 FROM followups f WHERE f.case_id = c.id AND f.followup_type = 'WELFARE_CHECK');",
+        "options": {}
+      },
+      "id": "9",
+      "name": "Find Post-Discharge Follow-ups Due",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 500],
+      "notesInFlow": true,
+      "notes": "Finds discharged patients who haven't received their welfare check yet."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.length }}", "operation": "larger", "value2": 0 }]
+        }
+      },
+      "id": "10",
+      "name": "Any Follow-ups Due?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [450, 500]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO followups (case_id, patient_id, followup_type, scheduled_date, content, status) SELECT '{{ $json[0].case_id }}', '{{ $json[0].patient_id }}', 'WELFARE_CHECK', CURRENT_DATE, 'Automated welfare check for {{ $json[0].name }}', 'PENDING';"
+      },
+      "id": "11",
+      "name": "Schedule Welfare Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [650, 500]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.id AS case_id, p.name, p.email, p.phone, c.channel FROM cases c JOIN patients p ON c.patient_id = p.id WHERE c.status IN ('new_inquiry', 'awaiting_information') AND c.updated_at < NOW() - INTERVAL '{{ $env.FOLLOWUP_SILENCE_DAYS || 3 }} days' AND c.sla_breached = FALSE AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.case_id = c.id AND m.sender_type = 'STAFF' AND m.sent_at > NOW() - INTERVAL '3 days');",
+        "options": {}
+      },
+      "id": "12",
+      "name": "Find Silent Patients (No Response 3+ Days)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 700],
+      "notesInFlow": true,
+      "notes": "Patients who inquired but went quiet — proactive follow-up."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.length }}", "operation": "larger", "value2": 0 }]
+        }
+      },
+      "id": "13",
+      "name": "Any Silent Patients?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [450, 700]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO team_notifications (recipient_role, notification_type, title, body, case_id) VALUES ('admissions', 'followup_due', '📬 Follow-up needed: {{ $json[0].name }}', 'Patient has not responded in {{ $env.FOLLOWUP_SILENCE_DAYS || 3 }}+ days. Consider sending a gentle follow-up message.', '{{ $json[0].case_id }}');"
+      },
+      "id": "14",
+      "name": "Notify Admissions — Follow Up Needed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [650, 700]
+    }
+  ],
+  "connections": {
+    "Hourly Trigger": {
+      "main": [[
+        { "node": "Find SLA Breaches", "type": "main", "index": 0 },
+        { "node": "Find Tomorrow's Arrivals", "type": "main", "index": 0 },
+        { "node": "Find Post-Discharge Follow-ups Due", "type": "main", "index": 0 },
+        { "node": "Find Silent Patients (No Response 3+ Days)", "type": "main", "index": 0 }
+      ]]
+    },
+    "Find SLA Breaches": {
+      "main": [[{ "node": "Any SLA Breaches?", "type": "main", "index": 0 }]]
+    },
+    "Any SLA Breaches?": {
+      "main": [
+        [{ "node": "Mark SLA Breached", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Mark SLA Breached": {
+      "main": [[{ "node": "Create SLA Notifications", "type": "main", "index": 0 }]]
+    },
+    "Find Tomorrow's Arrivals": {
+      "main": [[{ "node": "Any Arrivals Tomorrow?", "type": "main", "index": 0 }]]
+    },
+    "Any Arrivals Tomorrow?": {
+      "main": [
+        [{ "node": "Notify Reception & Medical", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Find Post-Discharge Follow-ups Due": {
+      "main": [[{ "node": "Any Follow-ups Due?", "type": "main", "index": 0 }]]
+    },
+    "Any Follow-ups Due?": {
+      "main": [
+        [{ "node": "Schedule Welfare Check", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Find Silent Patients (No Response 3+ Days)": {
+      "main": [[{ "node": "Any Silent Patients?", "type": "main", "index": 0 }]]
+    },
+    "Any Silent Patients?": {
+      "main": [
+        [{ "node": "Notify Admissions — Follow Up Needed", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "_ayuiq_notes": "FIXED BUGS: (1) SLA uses env var SLA_RESPONSE_HOURS (not hardcoded 24h), (2) Added proactive silent-patient detection, (3) Added post-discharge follow-up scheduling, (4) Notifies both reception AND medical for arrivals."
+}

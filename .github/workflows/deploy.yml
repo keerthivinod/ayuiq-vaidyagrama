@@ -1,0 +1,126 @@
+# ─────────────────────────────────────────────────────────────
+# AyuIQ — GitHub Actions CI/CD Pipeline
+#
+# On push to main:  run tests → build & push Docker → deploy to Cloud Run
+# On pull_request:  run tests only
+#
+# Required GitHub Secrets:
+#   GCP_PROJECT_ID        — GCP project ID
+#   GCP_REGION            — GCP region (e.g. us-central1)
+#   GCP_SERVICE_NAME      — Cloud Run service name
+#   GCP_ARTIFACT_REPO     — Artifact Registry repo name
+#   GCP_SA_KEY            — GCP service account key (JSON, base64 encoded)
+#   DATABASE_URL          — PostgreSQL URL (for test run, optional)
+# ─────────────────────────────────────────────────────────────
+
+name: AyuIQ CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+
+  # ── Job 1: Test ─────────────────────────────────────────────
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+        env:
+          NODE_ENV: test
+          # DATABASE_URL intentionally omitted — tests run in mock mode
+
+      - name: Validate config loads
+        run: node -e "require('./config'); console.log('Config OK')"
+
+  # ── Job 2: Build & Deploy (main branch only) ────────────────
+  deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    permissions:
+      contents: read
+      id-token: write   # for Workload Identity Federation (recommended)
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ secrets.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - name: Build Docker image
+        run: |
+          IMAGE="${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ secrets.GCP_ARTIFACT_REPO }}/${{ secrets.GCP_SERVICE_NAME }}"
+          docker build \
+            -t "${IMAGE}:${{ github.sha }}" \
+            -t "${IMAGE}:latest" \
+            -f Dockerfile .
+          echo "IMAGE=${IMAGE}" >> $GITHUB_ENV
+
+      - name: Push Docker image
+        run: |
+          docker push "${{ env.IMAGE }}:${{ github.sha }}"
+          docker push "${{ env.IMAGE }}:latest"
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "${{ secrets.GCP_SERVICE_NAME }}" \
+            --image="${{ env.IMAGE }}:${{ github.sha }}" \
+            --region="${{ secrets.GCP_REGION }}" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --port=8080 \
+            --memory=1Gi \
+            --cpu=1 \
+            --min-instances=1 \
+            --max-instances=10 \
+            --concurrency=80 \
+            --timeout=300 \
+            --set-env-vars="NODE_ENV=production" \
+            --update-secrets="DATABASE_URL=ayuiq-db-url:latest,JWT_SECRET=ayuiq-jwt-secret:latest,OPENAI_API_KEY=ayuiq-openai-key:latest" \
+            --quiet
+
+      - name: Verify deployment
+        run: |
+          URL=$(gcloud run services describe "${{ secrets.GCP_SERVICE_NAME }}" \
+            --region="${{ secrets.GCP_REGION }}" \
+            --format='value(status.url)')
+          echo "Deployed to: ${URL}"
+          curl -sf "${URL}/api/v1/health" | jq .status
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "::error::Deployment failed. Check Cloud Run logs:"
+          echo "::error::gcloud run services logs read ${{ secrets.GCP_SERVICE_NAME }} --region ${{ secrets.GCP_REGION }}"

@@ -1,0 +1,477 @@
+/**
+ * AyuIQ — Main Application Server
+ * Version: 1.0.0
+ * Intelligent Patient Admissions Agent
+ */
+
+const { config, printStartupReport, validateConfigOrExit } = require('./config');
+const { logger } = require('./utils/logger');
+const { BRAND } = require('./branding');
+
+// ─────────────────────────────────────────────────────────────
+// SENTRY — initialise before everything else to catch all errors
+// ─────────────────────────────────────────────────────────────
+
+if (config.monitoring.sentry_dsn) {
+  const Sentry = require('@sentry/node');
+  Sentry.init({
+    dsn: config.monitoring.sentry_dsn,
+    environment: config.app.env,
+    release: `${BRAND.name}@${BRAND.version}`,
+  });
+  logger.info('Sentry error tracking enabled');
+}
+
+const express = require('express');
+const { Pool } = require('pg');
+
+const {
+  helmetMiddleware,
+  corsMiddleware,
+  apiLimiter,
+  authLimiter,
+  webhookLimiter,
+  requestId,
+  requestLogger,
+  sanitiseMiddleware,
+  errorHandler,
+  notFoundHandler,
+} = require('./middleware/security');
+
+const app = express();
+
+// ─────────────────────────────────────────────────────────────
+// DATABASE — connection pool
+// ─────────────────────────────────────────────────────────────
+
+let db = null;
+
+async function connectDB() {
+  if (!config.database.url) {
+    logger.warn('DATABASE_URL not configured — running in MOCK MODE (no data persisted)');
+    return;
+  }
+
+  const pool = new Pool({
+    connectionString: config.database.url,
+    min: config.database.pool_min,
+    max: config.database.pool_max,
+    ssl: config.database.ssl ? { rejectUnauthorized: false } : false,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 5000,
+  });
+
+  try {
+    const client = await pool.connect();
+    await client.query('SELECT 1');
+    client.release();
+    db = pool;
+    logger.info('PostgreSQL connected', {
+      pool_min: config.database.pool_min,
+      pool_max: config.database.pool_max,
+    });
+  } catch (err) {
+    logger.error('PostgreSQL connection failed — falling back to MOCK MODE', { error: err.message });
+    db = null;
+  }
+
+  // Handle pool errors gracefully
+  pool.on('error', (err) => {
+    logger.error('PostgreSQL pool error', { error: err.message });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// MIDDLEWARE STACK — order matters
+// ─────────────────────────────────────────────────────────────
+
+app.set('trust proxy', 1); // Trust first proxy (required for Cloud Run / load balancers)
+
+app.use(requestId);           // Attach unique request ID
+app.use(helmetMiddleware);     // Security headers
+app.use(corsMiddleware);       // CORS
+app.use(express.json({ limit: '10mb' }));        // Parse JSON (10MB for medical reports)
+app.use(express.urlencoded({ extended: true })); // Parse form data
+app.use(sanitiseMiddleware);   // Strip dangerous characters
+app.use(requestLogger);        // Log all requests
+
+// ─────────────────────────────────────────────────────────────
+// MOUNT ROUTES
+// ─────────────────────────────────────────────────────────────
+
+function mountRoutes() {
+  const prefix = `/api/${config.app.api_version}`;
+
+  // ── Auth (stricter rate limit) ──────────────────────────────
+  app.use(`${prefix}/auth`, authLimiter, require('./routes/auth')(db));
+
+  // ── Core API (standard rate limit) ─────────────────────────
+  app.use(`${prefix}/cases`,      apiLimiter, require('./routes/cases')(db));
+  app.use(`${prefix}/payments`,   apiLimiter, require('./routes/payments')(db));
+  app.use(`${prefix}/drafts`,     apiLimiter, require('./routes/payments')(db));  // drafts live under payments module
+  app.use(`${prefix}/operations`, apiLimiter, require('./routes/operations')(db));
+  app.use(`${prefix}/admin`,      apiLimiter, require('./routes/admin')(db));
+  app.use(`${prefix}/rooms`,     apiLimiter, require('./routes/rooms')(db));
+  app.use(`${prefix}/rates`,     apiLimiter, require('./routes/rates')(db));
+  app.use(`${prefix}/forms`,     apiLimiter, require('./routes/forms')(db));
+  app.use(`${prefix}/consultations`, apiLimiter, require('./routes/consultations')(db));
+  app.use(`${prefix}/agents`,      apiLimiter, require('./routes/agents')(db));
+  app.use(`${prefix}/reports`,    apiLimiter, require('./routes/reports')(db));
+  app.use(`${prefix}/notifications`, apiLimiter, require('./routes/notifications')(db));
+
+  // ── Room Management System (Replaces Checkfront) ─────────────────
+  app.use(`${prefix}/roomsys`,  apiLimiter, require('./routes/room_management')(db));
+
+  // ── Message Analysis ────────────────────────────────────────
+  app.post(`${prefix}/messages/analyze`, apiLimiter, async (req, res) => {
+    const { message_content, attachments = [], case_id } = req.body;
+    if (!message_content) return res.status(400).json({ error: 'message_content is required' });
+
+    try {
+      const { analyzeMessage } = require('./message_analyzer');
+      const { classifyAndScore } = require('./classifier');
+      const analysis = analyzeMessage(message_content, attachments);
+      const classification = classifyAndScore(analysis);
+
+      let draft = null;
+      if (case_id) {
+        try {
+          const { generateDraftResponse } = require('./ai_engine');
+          const kb = require('./knowledge_base.json');
+          draft = await generateDraftResponse(db, case_id, message_content, kb);
+        } catch (e) {
+          logger.error('Draft generation failed', { error: e.message, case_id });
+        }
+      }
+
+      res.json({ analysis, classification, draft });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ── Webhooks (relaxed rate limit, API key auth) ─────────────
+  app.post(`${prefix}/webhook/whatsapp`, webhookLimiter, async (req, res) => {
+    // WhatsApp webhook verification
+    if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === config.whatsapp.verify_token) {
+      logger.info('WhatsApp webhook verified');
+      return res.send(req.query['hub.challenge']);
+    }
+
+    // Incoming WhatsApp message
+    try {
+      const entry = req.body?.entry?.[0];
+      const change = entry?.changes?.[0];
+      const message = change?.value?.messages?.[0];
+
+      if (!message) return res.sendStatus(200); // Not a message event
+
+      const from = message.from;
+      const text = message.text?.body || '';
+      const type = message.type;
+
+      logger.info('WhatsApp message received', { from, type, length: text.length });
+
+      // Route to n8n for processing (async — don't await)
+      if (config.n8n.webhook_base_url) {
+        fetch(`${config.n8n.webhook_base_url}/webhook/whatsapp-inbound`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from, text, type, raw: req.body }),
+        }).catch(err => logger.error('n8n routing failed', { error: err.message }));
+      }
+
+      res.sendStatus(200);
+    } catch (err) {
+      logger.error('WhatsApp webhook error', { error: err.message });
+      res.sendStatus(200); // Always 200 to WhatsApp
+    }
+  });
+
+  // ── Phase 5 Channel Webhooks ────────────────────────────────
+  // Instagram DM
+  app.get(`${prefix}/webhook/instagram`, (req, res) => {
+    require('./channels/instagram').verifyWebhook(req, res);
+  });
+  app.post(`${prefix}/webhook/instagram`, webhookLimiter, (req, res) => {
+    require('./channels/instagram').handleWebhook(req, res, db, req.headers['x-tenant-id'] || 'default');
+  });
+
+  // SMS — Twilio
+  app.post(`${prefix}/webhook/sms/twilio`, webhookLimiter, (req, res) => {
+    require('./channels/sms').handleTwilioWebhook(req, res, db, req.headers['x-tenant-id'] || 'default');
+  });
+
+  // SMS — Exotel
+  app.post(`${prefix}/webhook/sms/exotel`, webhookLimiter, (req, res) => {
+    require('./channels/sms').handleExotelWebhook(req, res, db, req.headers['x-tenant-id'] || 'default');
+  });
+
+  // Voice — Exotel call recording callback
+  app.post(`${prefix}/webhook/voice/exotel`, webhookLimiter, (req, res) => {
+    require('./channels/voice').handleExotelCallback(req, res, db, req.headers['x-tenant-id'] || 'default');
+  });
+
+  // Voice — Twilio call status callback
+  app.post(`${prefix}/webhook/voice/twilio`, webhookLimiter, (req, res) => {
+    require('./channels/voice').handleTwilioCallback(req, res, db, req.headers['x-tenant-id'] || 'default');
+  });
+
+  app.post(`${prefix}/webhook/enquiry-form`, webhookLimiter, async (req, res) => {
+    const { name, email, phone, country, message, health_condition } = req.body;
+
+    if (!db) return res.json({ success: true, message: 'Received (mock mode)', case_id: 'mock-001' });
+
+    try {
+      const patient = await db.query(
+        `INSERT INTO patients (name, email, phone, country)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (email) DO UPDATE SET name=COALESCE($1,patients.name)
+         RETURNING id`,
+        [name, email, phone, country]
+      );
+      const caseResult = await db.query(
+        `INSERT INTO cases (patient_id, health_condition, channel) VALUES ($1,$2,'WEBSITE_FORM') RETURNING id`,
+        [patient.rows[0].id, health_condition || message]
+      );
+      const caseId = caseResult.rows[0].id;
+      await Promise.all([
+        db.query('INSERT INTO patient_journey (case_id, stage) VALUES ($1,$2)', [caseId, 'inquiry']),
+        message && db.query(
+          'INSERT INTO messages (case_id, sender_type, channel, content) VALUES ($1,$2,$3,$4)',
+          [caseId, 'PATIENT', 'WEBSITE_FORM', message]
+        ),
+      ].filter(Boolean));
+
+      logger.info('Website enquiry received', { case_id: caseId, country });
+      res.json({ success: true, case_id: caseId });
+    } catch (err) {
+      logger.error('Enquiry form error', { error: err.message });
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ── Tenants (super_admin) ────────────────────────────────────
+  app.use(`${prefix}/tenants`,    apiLimiter, require('./routes/tenants')(db));
+
+  // ── Phase 10: Self-serve onboarding wizard ──────────────────
+  app.use(`${prefix}/onboarding`, apiLimiter, require('./onboarding/self_serve')(db));
+
+  // ── Central Brain — AI analytics & knowledge engine ─────────
+  app.use(`${prefix}/brain`,      apiLimiter, require('./routes/brain')(db));
+
+  // ── Dashboard V2 Analytics ──────────────────────────────────
+  // ── Dashboard routes (temporary disabled)
+  // app.use(`${prefix}/dashboard`, apiLimiter, require('./routes/dashboard')(db));
+
+  // ── Intake Forms + Medical File Upload ──────────────────────
+  app.use(`${prefix}`,           apiLimiter, require('./routes/intake')(db));
+
+  // ── Dashboard Stats (legacy) ─────────────────────────────────
+  app.get(`${prefix}/dashboard/stats`, apiLimiter, async (req, res) => {
+    if (!db) {
+      const mock = require('./mock_data');
+      return res.json({
+        high_priority: mock.CASES.filter(c => c.priority === 'HIGH').length,
+        medium_priority: mock.CASES.filter(c => c.priority === 'MEDIUM').length,
+        pending_approvals: mock.DRAFTS.length,
+        sla_breaches: mock.CASES.filter(c => c.sla_breached).length,
+        upcoming_arrivals: 2,
+        unread_notifications: mock.NOTIFICATIONS.filter(n => !n.is_read).length,
+        active_patients: mock.CASES.filter(c => c.status === 'treatment_stay').length,
+        pending_followups: mock.FOLLOWUPS ? mock.FOLLOWUPS.filter(f => f.status === 'PENDING').length : 0,
+      });
+    }
+    try {
+      const [high, medium, drafts, sla, arrivals, notifs, active, followups] = await Promise.all([
+        db.query("SELECT COUNT(*) FROM cases WHERE priority='HIGH' AND status NOT IN ('closed','discharged')"),
+        db.query("SELECT COUNT(*) FROM cases WHERE priority='MEDIUM' AND status NOT IN ('closed','discharged')"),
+        db.query("SELECT COUNT(*) FROM draft_replies WHERE status='PENDING'"),
+        db.query("SELECT COUNT(*) FROM cases WHERE sla_breached=TRUE AND status='new_inquiry'"),
+        db.query("SELECT COUNT(*) FROM cases WHERE arrival_request_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '3 days'"),
+        db.query("SELECT COUNT(*) FROM team_notifications WHERE is_read=FALSE"),
+        db.query("SELECT COUNT(*) FROM cases WHERE status='treatment_stay'"),
+        db.query("SELECT COUNT(*) FROM followups WHERE status='PENDING'"),
+      ]);
+      res.json({
+        high_priority:        parseInt(high.rows[0].count),
+        medium_priority:      parseInt(medium.rows[0].count),
+        pending_approvals:    parseInt(drafts.rows[0].count),
+        sla_breaches:         parseInt(sla.rows[0].count),
+        upcoming_arrivals:    parseInt(arrivals.rows[0].count),
+        unread_notifications: parseInt(notifs.rows[0].count),
+        active_patients:      parseInt(active.rows[0].count),
+        pending_followups:    parseInt(followups.rows[0].count),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ── Health Check (shallow — for load balancer liveness probes) ─
+  app.get(`${prefix}/health`, (req, res) => {
+    res.json({
+      status: 'ok',
+      product: BRAND.name,
+      version: BRAND.version,
+      mode: db ? 'live' : 'mock',
+      hospital: config.hospital.name,
+      // Reported from the resolved provider block, which treats template
+      // placeholders such as 'your_openai_key' as absent. This endpoint
+      // previously reported 'openai' for an unset key.
+      ai_provider: config.ai.chat_api_key ? config.ai.chat_provider : 'fallback',
+      ai_model: config.ai.chat_api_key ? config.ai.models.primary : null,
+      semantic_memory: config.ai.embedding_api_key ? 'vector' : 'keyword_fallback',
+      channels: {
+        whatsapp: !!(config.whatsapp.enabled && config.whatsapp.access_token),
+        email: !!(config.email.gmail_refresh_token || config.email.smtp_host),
+        voice: !!(config.voice.enabled && config.voice.exotel_api_key),
+      },
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // ── Deep Health Check (for ops dashboards + uptime monitors) ─
+  const { deepHealthHandler } = require('./monitoring/health');
+  app.get(`${prefix}/health/deep`, (req, res) => deepHealthHandler(req, res, db));
+
+  // Must be last
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+}
+
+// ─────────────────────────────────────────────────────────────
+// SCHEDULED TASKS — run every 30 minutes
+// ─────────────────────────────────────────────────────────────
+
+function startScheduledTasks() {
+  const INTERVAL       = 30 * 60 * 1000;      // 30 minutes
+  const LEARNING_HOUR  = 2;                    // Run learning cycle at 2 AM hospital time
+  let   lastLearningDay = -1;                  // Track which day we last ran learning
+
+  async function runTasks() {
+    if (!db) return;
+    try {
+      const { checkSLABreaches, checkUpcomingArrivals, schedulePostDischargeFollowups } = require('./notifications');
+      const [breaches, arrivals] = await Promise.all([
+        checkSLABreaches(db),
+        checkUpcomingArrivals(db),
+        schedulePostDischargeFollowups(db),
+      ]);
+      if (breaches.length > 0) logger.warn('SLA breaches detected', { count: breaches.length });
+      if (arrivals.length > 0) logger.info('Upcoming arrivals notified', { count: arrivals.length });
+      require('./monitoring/health').recordSchedulerRun();
+    } catch (err) {
+      logger.error('Scheduled task error', { error: err.message });
+    }
+  }
+
+  async function runNightlyLearning() {
+    if (!db) return;
+    const now = new Date();
+    const hour = now.getHours();
+    const day  = now.getDate();
+
+    // Run once per day at LEARNING_HOUR
+    if (hour === LEARNING_HOUR && day !== lastLearningDay) {
+      lastLearningDay = day;
+      try {
+        const { runLearningCycle } = require('./learning');
+        await runLearningCycle(db, 'default');
+        require('./monitoring/health').recordLearningRun();
+      } catch (err) {
+        logger.warn('Nightly learning cycle error', { error: err.message });
+      }
+    }
+  }
+
+  // Run once at startup (after short delay to let DB settle)
+  setTimeout(runTasks, 10000);
+  setInterval(runTasks, INTERVAL);
+
+  // Learning cycle check runs every 30 min (executes once per day at 2 AM)
+  setInterval(runNightlyLearning, INTERVAL);
+
+  logger.info('Scheduled tasks started', { interval_minutes: 30, learning_hour: LEARNING_HOUR });
+}
+
+// ─────────────────────────────────────────────────────────────
+// GRACEFUL SHUTDOWN
+// ─────────────────────────────────────────────────────────────
+
+function setupGracefulShutdown(server) {
+  const shutdown = async (signal) => {
+    logger.info(`${signal} received — shutting down gracefully`);
+    server.close(async () => {
+      if (db) {
+        await db.end();
+        logger.info('Database pool closed');
+      }
+      logger.info('Server shut down cleanly');
+      process.exit(0);
+    });
+
+    // Force shutdown after 10s
+    setTimeout(() => {
+      logger.error('Forced shutdown after timeout');
+      process.exit(1);
+    }, 10000);
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT',  () => shutdown('SIGINT'));
+  process.on('uncaughtException', (err) => {
+    logger.error('Uncaught exception', { error: err.message, stack: err.stack });
+  });
+  process.on('unhandledRejection', (reason) => {
+    logger.error('Unhandled promise rejection', { reason: String(reason) });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// BOOT
+// ─────────────────────────────────────────────────────────────
+
+async function start() {
+  printStartupReport();
+
+  // Refuse to start with an insecure configuration. In production this
+  // exits the process; in development it prints a loud warning.
+  validateConfigOrExit();
+
+  await connectDB();
+
+  // Production must never serve patients from in-memory fixtures.
+  if (!db && config.app.env === 'production') {
+    logger.error('Database unreachable in production — refusing to start in MOCK MODE');
+    process.exit(1);
+  }
+  mountRoutes();
+  startScheduledTasks();
+
+  // Initialise Phase 2 memory engine (syncs KB embeddings into DB)
+  if (db) {
+    const { initMemory } = require('./memory');
+    initMemory(db, 'default').catch(err => {
+      logger.warn('Memory engine init warning', { error: err.message });
+    });
+  }
+
+  const server = app.listen(config.app.port, () => {
+    logger.info(`${BRAND.name} v${BRAND.version} started`, {
+      port: config.app.port,
+      env: config.app.env,
+      mode: db ? 'live' : 'mock',
+      hospital: config.hospital.name,
+      api_prefix: `/api/${config.app.api_version}`,
+    });
+  });
+
+  // ── Phase 8: Real-Time WebSocket server ─────────────────────
+  // const { createWebSocketServer } = require('./dashboard/websocket');
+  // createWebSocketServer(server);
+
+  setupGracefulShutdown(server);
+}
+
+start();

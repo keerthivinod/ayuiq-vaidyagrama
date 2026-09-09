@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book Your Stay - Vaidyagrama</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #2D6A4F;
+            --primary-light: #40916C;
+            --primary-dark: #1B4332;
+            --secondary: #D4A373;
+            --cream: #FAF7F2;
+            --white: #FFFFFF;
+            --text: #2C3333;
+            --text-light: #6B7280;
+            --border: #E5E7EB;
+            --success: #059669;
+            --error: #DC2626;
+            --shadow: 0 4px 20px rgba(0,0,0,0.08);
+            --shadow-lg: 0 8px 40px rgba(0,0,0,0.12);
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: var(--cream);
+            color: var(--text);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: var(--white);
+            padding: 1.5rem 2rem;
+            box-shadow: var(--shadow);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        
+        .header-content {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .logo {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--primary);
+            text-decoration: none;
+        }
+        
+        .logo span {
+            color: var(--secondary);
+        }
+        
+        .contact-phone {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: var(--text-light);
+            font-size: 0.9rem;
+        }
+        
+        .main {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        
+        .hero {
+            text-align: center;
+            padding: 2rem 0 3rem;
+        }
+        
+        .hero h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.5rem;
+            color: var(--primary-dark);
+            margin-bottom: 1rem;
+        }
+        
+        .hero p {
+            color: var(--text-light);
+            font-size: 1.1rem;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        
+        .booking-card {
+            background: var(--white);
+            border-radius: 20px;
+            box-shadow: var(--shadow-lg);
+            padding: 2rem;
+            margin-bottom: 2rem;
+        }
+        
+        .search-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            align-items: end;
+        }
+        
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        
+        .form-group label {
+            font-weight: 500;
+            font-size: 0.9rem;
+            color: var(--text);
+        }
+        
+        .form-group input,
+        .form-group select {
+            padding: 0.875rem 1rem;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            font-size: 1rem;
+            font-family: inherit;
+            transition: all 0.2s;
+            background: var(--white);
+        }
+        
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.1);
+        }
+        
+        .btn {
+            padding: 0.875rem 1.5rem;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+        }
+        
+        .btn-primary {
+            background: var(--primary);
+            color: var(--white);
+        }
+        
+        .btn-primary:hover {
+            background: var(--primary-dark);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+        
+        .btn-secondary {
+            background: transparent;
+            color: var(--primary);
+            border: 2px solid var(--primary);
+        }
+        
+        .btn-small {
+            padding: 0.5rem 1rem;
+            font-size: 0.875rem;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-light);
+        }
+        
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .results {
+            margin-top: 2rem;
+        }
+        
+        .results-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        
+        .results-count {
+            color: var(--text-light);
+        }
+        
+        .results-count strong {
+            color: var(--primary);
+        }
+        
+        .room-card {
+            background: var(--white);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: var(--shadow);
+            margin-bottom: 1.5rem;
+            transition: all 0.3s;
+            display: grid;
+            grid-template-columns: 280px 1fr;
+        }
+        
+        .room-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-lg);
+        }
+        
+        .room-image {
+            height: 220px;
+            background: linear-gradient(135deg, var(--primary-light), var(--primary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--white);
+            font-size: 3rem;
+            position: relative;
+        }
+        
+        .room-image img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .room-badge {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            background: var(--white);
+            color: var(--primary);
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        
+        .room-details {
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .room-name {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 0.5rem;
+        }
+        
+        .room-meta {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+        
+        .room-meta span {
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+            font-size: 0.875rem;
+            color: var(--text-light);
+        }
+        
+        .room-description {
+            color: var(--text-light);
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+            flex-grow: 1;
+        }
+        
+        .amenities {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .amenity {
+            background: var(--cream);
+            padding: 0.25rem 0.5rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            color: var(--text-light);
+        }
+        
+        .room-pricing {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border);
+        }
+        
+        .price {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .price-amount {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        
+        .price-per {
+            font-size: 0.8rem;
+            color: var(--text-light);
+        }
+        
+        .no-results {
+            text-align: center;
+            padding: 3rem;
+            background: var(--white);
+            border-radius: 16px;
+        }
+        
+        .no-results h3 {
+            color: var(--text);
+            margin-bottom: 0.5rem;
+        }
+        
+        .no-results p {
+            color: var(--text-light);
+        }
+        
+        /* Booking Form Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s;
+        }
+        
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        
+        .modal {
+            background: var(--white);
+            border-radius: 20px;
+            padding: 2rem;
+            width: 90%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            transform: scale(0.9);
+            transition: all 0.3s;
+        }
+        
+        .modal-overlay.active .modal {
+            transform: scale(1);
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        
+        .modal-header h2 {
+            font-family: 'Playfair Display', serif;
+            color: var(--primary-dark);
+        }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: var(--text-light);
+        }
+        
+        .booking-summary {
+            background: var(--cream);
+            padding: 1rem;
+            border-radius: 12px;
+            margin-bottom: 1.5rem;
+        }
+        
+        .booking-summary-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+        
+        .booking-summary-row:last-child {
+            margin-bottom: 0;
+            padding-top: 0.5rem;
+            border-top: 1px solid var(--border);
+            font-weight: 600;
+        }
+        
+        .success-screen {
+            text-align: center;
+            padding: 2rem;
+        }
+        
+        .success-icon {
+            width: 80px;
+            height: 80px;
+            background: var(--success);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--white);
+            font-size: 2.5rem;
+            margin: 0 auto 1.5rem;
+        }
+        
+        .success-screen h2 {
+            color: var(--text);
+            margin-bottom: 0.5rem;
+        }
+        
+        .success-screen p {
+            color: var(--text-light);
+            margin-bottom: 1.5rem;
+        }
+        
+        .booking-ref {
+            background: var(--cream);
+            padding: 1rem;
+            border-radius: 12px;
+            display: inline-block;
+        }
+        
+        .booking-ref strong {
+            color: var(--primary);
+            font-family: monospace;
+            font-size: 1.25rem;
+        }
+        
+        @media (max-width: 768px) {
+            .room-card {
+                grid-template-columns: 1fr;
+            }
+            
+            .room-image {
+                height: 180px;
+            }
+            
+            .hero h1 {
+                font-size: 1.75rem;
+            }
+            
+            .search-form {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <a href="https://vaidyagrama.com" class="logo">Vaidyagrama<span>.</span></a>
+            <div class="contact-phone">
+                📞 +91 422 2364200
+            </div>
+        </div>
+    </header>
+    
+    <main class="main">
+        <section class="hero">
+            <h1>Begin Your Healing Journey</h1>
+            <p>Experience authentic Ayurvedic treatments in the serene embrace of nature.</p>
+        </section>
+        
+        <!-- Booking Type Tabs -->
+        <div class="booking-type-tabs" style="display: flex; gap: 1rem; margin-bottom: 1.5rem; justify-content: center;">
+            <button class="btn btn-primary" id="tabStay" onclick="switchBookingType('stay')" style="flex: 1; max-width: 200px;">🏨 Book a Stay</button>
+            <button class="btn btn-secondary" id="tabConsult" onclick="switchBookingType('consultation')" style="flex: 1; max-width: 200px;">👨‍⚕️ Consultation</button>
+            <button class="btn btn-secondary" id="tabFree" onclick="switchBookingType('free')" style="flex: 1; max-width: 200px;">💬 Free Chat</button>
+        </div>
+        
+        <!-- Stay Booking Form -->
+        <div id="stayForm">
+            <div class="booking-card">
+                <form class="search-form" id="searchForm">
+                    <div class="form-group">
+                        <label>Check-in Date</label>
+                        <input type="date" id="checkIn" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Check-out Date</label>
+                        <input type="date" id="checkOut" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Adults</label>
+                        <select id="adults">
+                            <option value="1">1 Adult</option>
+                            <option value="2" selected>2 Adults</option>
+                            <option value="3">3 Adults</option>
+                            <option value="4">4 Adults</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Children</label>
+                        <select id="children">
+                            <option value="0" selected>No Children</option>
+                            <option value="1">1 Child</option>
+                            <option value="2">2 Children</option>
+                        </select>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Check Availability</button>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Consultation Booking Form -->
+        <div id="consultationForm" style="display: none;">
+            <div class="booking-card">
+                <form class="search-form" id="consultationFormEl">
+                    <div class="form-group">
+                        <label>Select Consultation Type</label>
+                        <select id="consultationType" required>
+                            <option value="">Choose...</option>
+                            <option value="INITIAL">Initial Full Online Consultation (₹1000 / $95)</option>
+                            <option value="FOLLOWUP">Follow Up Consultation (₹500 / $60)</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Select Doctor</label>
+                        <select id="doctorSelect" required>
+                            <option value="">Loading doctors...</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Preferred Date</label>
+                        <input type="date" id="consultDate" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Brief Health Concern</label>
+                        <textarea id="healthConcern" rows="3" placeholder="Describe your health concern briefly..." style="width: 100%; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; font-family: inherit;"></textarea>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Your Details</label>
+                        <input type="text" id="guestName" placeholder="Full Name" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <input type="email" id="guestEmail" placeholder="Email Address" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <input type="tel" id="guestPhone" placeholder="Phone Number" required>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Book Consultation</button>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Free Chat Form -->
+        <div id="freeForm" style="display: none;">
+            <div class="booking-card">
+                <div style="text-align: center; margin-bottom: 1rem;">
+                    <h3>💬 Free 15-Minute Chat</h3>
+                    <p style="color: var(--text-light);">A complimentary chat to understand your health issue. No diagnosis or prescription.</p>
+                </div>
+                <form class="search-form" id="freeFormEl">
+                    <div class="form-group">
+                        <label>Your Name</label>
+                        <input type="text" id="freeName" placeholder="Full Name" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <input type="email" id="freeEmail" placeholder="Email Address" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <input type="tel" id="freePhone" placeholder="Phone Number">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Brief Health Summary</label>
+                        <textarea id="freeHealth" rows="3" placeholder="Describe your health issue briefly..." style="width: 100%; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; font-family: inherit;"></textarea>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Request Free Chat</button>
+                </form>
+            </div>
+        </div>
+        
+        <div id="results" class="results"></div>
+    </main>
+    
+    <!-- Booking Modal -->
+    <div class="modal-overlay" id="bookingModal">
+        <div class="modal">
+            <div id="bookingFormContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // Set minimum date to today
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('checkIn').setAttribute('min', today);
+        document.getElementById('checkOut').setAttribute('min', today);
+        
+        // API Configuration
+        const API_BASE = window.location.origin + '/api/v1/roomsys';
+        let currentBookingType = 'stay';
+        
+        // Switch between booking types
+        function switchBookingType(type) {
+            currentBookingType = type;
+            document.getElementById('stayForm').style.display = type === 'stay' ? 'block' : 'none';
+            document.getElementById('consultationForm').style.display = type === 'consultation' ? 'block' : 'none';
+            document.getElementById('freeForm').style.display = type === 'free' ? 'block' : 'none';
+            document.getElementById('tabStay').className = type === 'stay' ? 'btn btn-primary' : 'btn btn-secondary';
+            document.getElementById('tabConsult').className = type === 'consultation' ? 'btn btn-primary' : 'btn btn-secondary';
+            document.getElementById('tabFree').className = type === 'free' ? 'btn btn-primary' : 'btn btn-secondary';
+            document.getElementById('results').innerHTML = '';
+        }
+        
+        // Load doctors for consultation
+        async function loadDoctors() {
+            try {
+                const res = await fetch(API_BASE + '/doctors', { headers: { 'Authorization': 'Bearer public' } });
+                const doctors = await res.json();
+                
+                const select = document.getElementById('doctorSelect');
+                doctors.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id;
+                    opt.textContent = d.full_name + ' - ' + (d.specializations || []).join(', ');
+                    select.appendChild(opt);
+                });
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Set minimum date for consultation
+        document.getElementById('consultDate').setAttribute('min', today);
+        
+        // Load doctors on page load
+        loadDoctors();
+        
+        // Consultation form submission
+        document.getElementById('consultationFormEl').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const type = document.getElementById('consultationType').value;
+            const doctorId = document.getElementById('doctorSelect').value;
+            const date = document.getElementById('consultDate').value;
+            const concern = document.getElementById('healthConcern').value;
+            const name = document.getElementById('guestName').value;
+            const email = document.getElementById('guestEmail').value;
+            const phone = document.getElementById('guestPhone').value;
+            
+            if (!type || !doctorId || !date || !name || !email || !phone) {
+                alert('Please fill in all required fields');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Booking your consultation...</p>
+                </div>
+            `;
+            
+            try {
+                // Get time slots for selected doctor and date
+                const slotRes = await fetch(API_BASE + '/doctors/' + doctorId + '/availability?date=' + date, 
+                    { headers: { 'Authorization': 'Bearer public' } });
+                const slotData = await slotRes.json();
+                
+                if (!slotData.available || !slotData.slots.length) {
+                    resultsDiv.innerHTML = `
+                        <div class="no-results">
+                            <h3>No Availability</h3>
+                            <p>The selected doctor is not available on this date. Please choose another date.</p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                // Show time slot selection
+                let slotHtml = '<div class="booking-card"><h3>Select Time Slot</h3><div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.5rem; margin: 1rem 0;">';
+                slotData.slots.forEach(slot => {
+                    slotHtml += `<button type="button" class="btn btn-secondary" onclick="confirmConsultation('${type}', '${doctorId}', '${date}', '${slot}', '${name}', '${email}', '${phone}', '${concern}')">${slot}</button>`;
+                });
+                slotHtml += '</div></div>';
+                
+                resultsDiv.innerHTML = slotHtml;
+            } catch (error) {
+                resultsDiv.innerHTML = `
+                    <div class="no-results">
+                        <h3>Something went wrong</h3>
+                        <p>Please try again or contact us directly.</p>
+                    </div>
+                `;
+            }
+        });
+        
+        // Confirm consultation booking
+        async function confirmConsultation(typeId, doctorId, date, time, name, email, phone, concern) {
+            try {
+                const res = await fetch(API_BASE + '/consultations', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        guest_name: name,
+                        guest_email: email,
+                        guest_phone: phone,
+                        doctor_id: doctorId,
+                        consultation_type_id: typeId,
+                        consultation_date: date,
+                        start_time: time,
+                        chief_complaint: concern,
+                        platform: 'Google Meet'
+                    })
+                });
+                
+                const result = await res.json();
+                
+                document.getElementById('results').innerHTML = `
+                    <div class="booking-card">
+                        <div class="booking-ref">
+                            <h3>✅ Consultation Booked!</h3>
+                            <p>Reference: <strong>${result.reference}</strong></p>
+                        </div>
+                        <p style="margin-top: 1rem;">We have received your consultation request. You will receive a confirmation email with meeting details shortly.</p>
+                        <p style="margin-top: 0.5rem; color: var(--text-light);">Need to reschedule? Contact us at +91 422 2364200</p>
+                    </div>
+                `;
+            } catch (e) {
+                alert('Error booking consultation. Please call us.');
+            }
+        }
+        
+        // Free chat form submission
+        document.getElementById('freeFormEl').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const name = document.getElementById('freeName').value;
+            const email = document.getElementById('freeEmail').value;
+            const phone = document.getElementById('freePhone').value;
+            const health = document.getElementById('freeHealth').value;
+            
+            if (!name || !email) {
+                alert('Please fill in your name and email');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Submitting your request...</p>
+                </div>
+            `;
+            
+            try {
+                const res = await fetch(API_BASE + '/free-sessions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        guest_name: name,
+                        guest_email: email,
+                        guest_phone: phone,
+                        health_issue_summary: health
+                    })
+                });
+                
+                const result = await res.json();
+                
+                resultsDiv.innerHTML = `
+                    <div class="booking-card">
+                        <div class="booking-ref">
+                            <h3>✅ Request Submitted!</h3>
+                        </div>
+                        <p style="margin-top: 1rem;">Thank you! We will review your health summary and get back to you within 24 hours to schedule your free 15-minute chat.</p>
+                        <p style="margin-top: 0.5rem; color: var(--text-light);">Need immediate help? Call us at +91 422 2364200</p>
+                    </div>
+                `;
+            } catch (e) {
+                alert('Error submitting request. Please call us.');
+            }
+        });
+        
+        // Search rooms
+        document.getElementById('searchForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const checkIn = document.getElementById('checkIn').value;
+            const checkOut = document.getElementById('checkOut').value;
+            const adults = document.getElementById('adults').value;
+            const children = document.getElementById('children').value;
+            
+            if (new Date(checkOut) <= new Date(checkIn)) {
+                alert('Check-out date must be after check-in date');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Finding available rooms for you...</p>
+                </div>
+            `;
+            
+            try {
+                const response = await fetch(
+                    `${API_BASE}/availability?check_in=${checkIn}&check_out=${checkOut}&adults=${adults}`,
+                    { headers: { 'Authorization': 'Bearer public' } }
+                );
+                
+                const data = await response.json();
+                
+                if (!data.available || data.rooms.length === 0) {
+                    resultsDiv.innerHTML = `
+                        <div class="no-results">
+                            <h3>No Rooms Available</h3>
+                            <p>We apologize, but we have no rooms available for your selected dates. Please try different dates or contact us directly.</p>
+                            <button class="btn btn-secondary btn-small" onclick="location.href='tel:+914222364200'">Call Us</button>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                displayRooms(data, checkIn, checkOut);
+            } catch (error) {
+                resultsDiv.innerHTML = `
+                    <div class="no-results">
+                        <h3>Something went wrong</h3>
+                        <p>Please try again or contact us directly.</p>
+                    </div>
+                `;
+            }
+        });
+        
+        function displayRooms(data, checkIn, checkOut) {
+            const resultsDiv = document.getElementById('results');
+            const nights = Math.ceil((new Date(checkOut) - new Date(checkIn)) / (1000 * 60 * 60 * 24));
+            
+            let html = `
+                <div class="results-header">
+                    <span class="results-count"><strong>${data.rooms.length}</strong> rooms available</span>
+                </div>
+            `;
+            
+            const roomIcons = {
+                'standard': '🛏️',
+                'deluxe': '✨',
+                'suite': '🏰',
+                'vip': '👑',
+                'vvip': '💎',
+                'economy': '🪵',
+                'apartment': '🏠',
+                'nivrittigrama': '🌿',
+                'ekanta': '🧘'
+            };
+            
+            data.rooms.forEach(room => {
+                const icon = roomIcons[room.room_type] || '🛏️';
+                const rate = room.rate_inr || room.category_rate || 2500;
+                const total = rate * nights;
+                
+                html += `
+                    <div class="room-card">
+                        <div class="room-image">
+                            ${room.photos && room.photos.length > 0 
+                                ? `<img src="${room.photos[0].url}" alt="${room.room_number}">` 
+                                : icon
+                            }
+                            <span class="room-badge">${room.category_name || room.room_type}</span>
+                        </div>
+                        <div class="room-details">
+                            <h3 class="room-name">Room ${room.room_number}</h3>
+                            <div class="room-meta">
+                                <span>👤 ${room.max_occupancy} Guests</span>
+                                <span>${room.view_description || room.room_facing + ' facing'}</span>
+                                <span>📍 ${room.property_name}</span>
+                            </div>
+                            <p class="room-description">Comfortable room with all essential amenities for a peaceful stay.</p>
+                            <div class="amenities">
+                                <span class="amenity">✓ WiFi</span>
+                                <span class="amenity">✓ AC</span>
+                                <span class="amenity">✓ Attached Bath</span>
+                            </div>
+                            <div class="room-pricing">
+                                <div class="price">
+                                    <span class="price-amount">₹${total.toLocaleString('en-IN')}</span>
+                                    <span class="price-per">₹${rate.toLocaleString('en-IN')} × ${nights} nights</span>
+                                </div>
+                                <button class="btn btn-primary" onclick="openBooking('${room.id}', '${room.room_number}', ${rate}, '${checkIn}', '${checkOut}', ${nights})">
+                                    Book Now
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        let selectedRoom = null;
+        let bookingDetails = {};
+        
+        function openBooking(roomId, roomNumber, rate, checkIn, checkOut, nights) {
+            selectedRoom = { id: roomId, number: roomNumber, rate };
+            bookingDetails = { checkIn, checkOut, nights, total: rate * nights };
+            
+            const modal = document.getElementById('bookingModal');
+            const content = document.getElementById('bookingFormContent');
+            
+            content.innerHTML = `
+                <div class="modal-header">
+                    <h2>Complete Your Booking</h2>
+                    <button class="modal-close" onclick="closeModal()">×</button>
+                </div>
+                
+                <div class="booking-summary">
+                    <div class="booking-summary-row">
+                        <span>Room ${roomNumber}</span>
+                        <span>${checkIn} to ${checkOut}</span>
+                    </div>
+                    <div class="booking-summary-row">
+                        <span>${nights} nights</span>
+                        <span>₹${rate.toLocaleString('en-IN')} × ${nights}</span>
+                    </div>
+                    <div class="booking-summary-row">
+                        <span>Total Amount</span>
+                        <span>₹${(rate * nights).toLocaleString('en-IN')}</span>
+                    </div>
+                </div>
+                
+                <form id="bookingForm">
+                    <div class="form-group">
+                        <label>Full Name *</label>
+                        <input type="text" name="guest_name" required placeholder="Your full name">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Email *</label>
+                        <input type="email" name="guest_email" required placeholder="your@email.com">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Phone Number *</label>
+                        <input type="tel" name="guest_phone" required placeholder="+91 98765 43210">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Country *</label>
+                        <select name="guest_country" required>
+                            <option value="">Select Country</option>
+                            <option value="India">India</option>
+                            <option value="Germany">Germany</option>
+                            <option value="USA">United States</option>
+                            <option value="UK">United Kingdom</option>
+                            <option value="Australia">Australia</option>
+                            <option value="France">France</option>
+                            <option value="Japan">Japan</option>
+                            <option value="Switzerland">Switzerland</option>
+                            <option value="Austria">Austria</option>
+                            <option value="Netherlands">Netherlands</option>
+                            <option value="Canada">Canada</option>
+                            <option value="Singapore">Singapore</option>
+                            <option value="Malaysia">Malaysia</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Special Requests</label>
+                        <textarea name="special_requests" rows="3" placeholder="Any dietary requirements, health conditions, etc."></textarea>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem;">
+                        Confirm Booking - ₹${(rate * nights).toLocaleString('en-IN')}
+                    </button>
+                    
+                    <p style="text-align: center; margin-top: 1rem; font-size: 0.8rem; color: var(--text-light);">
+                        You won't be charged yet. We'll confirm your booking and share payment details.
+                    </p>
+                </form>
+            `;
+            
+            modal.classList.add('active');
+        }
+        
+        function closeModal() {
+            document.getElementById('bookingModal').classList.remove('active');
+        }
+        
+        document.getElementById('bookingFormContent').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const form = e.target;
+            const formData = new FormData(form);
+            
+            const bookingData = {
+                guest_name: formData.get('guest_name'),
+                guest_email: formData.get('guest_email'),
+                guest_phone: formData.get('guest_phone'),
+                guest_country: formData.get('guest_country'),
+                check_in_date: bookingDetails.checkIn,
+                check_out_date: bookingDetails.checkOut,
+                adults: parseInt(document.getElementById('adults').value),
+                children: parseInt(document.getElementById('children').value),
+                special_requests: formData.get('special_requests'),
+                source: 'website'
+            };
+            
+            const submitBtn = form.querySelector('button[type="submit"]');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Processing...';
+            
+            try {
+                const response = await fetch(`${API_BASE}/book`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bookingData)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showSuccess(result);
+                } else {
+                    alert(result.error || 'Booking failed. Please try again.');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Confirm Booking';
+                }
+            } catch (error) {
+                alert('Something went wrong. Please try again.');
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Confirm Booking';
+            }
+        });
+        
+        function showSuccess(result) {
+            const content = document.getElementById('bookingFormContent');
+            content.innerHTML = `
+                <div class="success-screen">
+                    <div class="success-icon">✓</div>
+                    <h2>Booking Confirmed!</h2>
+                    <p>Thank you for choosing Vaidyagrama. We look forward to welcoming you.</p>
+                    <div class="booking-ref">
+                        Your Booking Reference:<br>
+                        <strong>${result.booking_reference}</strong>
+                    </div>
+                    <p style="margin-top: 1.5rem;">A confirmation email has been sent to your email address.</p>
+                    <button class="btn btn-primary" onclick="closeModal(); location.reload();" style="margin-top: 1rem;">
+                        Book Another Room
+                    </button>
+                </div>
+            `;
+        }
+        
+        // Close modal on overlay click
+        document.getElementById('bookingModal').addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) closeModal();
+        });
+    </script>
+</body>
+</html>

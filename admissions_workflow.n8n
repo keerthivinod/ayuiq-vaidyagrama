@@ -1,0 +1,488 @@
+{
+  "updatedAt": "2026-03-12T17:18:39.313Z",
+  "createdAt": "2026-03-12T17:18:38.397Z",
+  "id": "lneaHp1ejmHIzHWR",
+  "name": "Vaidyagrama Admissions Intelligence Agent — Full Pipeline",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "1",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "2",
+      "name": "Email Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-call-log",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Voice Call Log Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Normalize all channel inputs to a common format\nconst channel = $input.first().json.channel || 'WHATSAPP';\nconst content = $input.first().json.message || $input.first().json.body || $input.first().json.transcript || '';\nconst sender = $input.first().json.phone || $input.first().json.email || $input.first().json.from || '';\nconst attachments = $input.first().json.attachments || [];\n\nreturn [{ json: { channel, content, sender, attachments } }];"
+      },
+      "id": "4",
+      "name": "Channel Normalizer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        350,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Message Analyzer — same logic as message_analyzer.js\nconst text = $json.content || '';\n\nconst INTENT_PATTERNS = {\n  admission_inquiry: [/\\b(admit|admission|stay|treatment stay|come for treatment)\\b/i],\n  room_availability: [/\\b(room|accommodation|availability|vacancy)\\b/i],\n  consultation_request: [/\\b(consult|consultation|online consult|doctor appointment)\\b/i],\n  treatment_info: [/\\b(what treatment|therapy for|do you treat|can you help)\\b/i],\n  pricing_inquiry: [/\\b(cost|price|fee|charge|rate|how much)\\b/i],\n  follow_up: [/\\b(following up|update|status|any news)\\b/i],\n  payment_confirmation: [/\\b(paid|payment|transfer|receipt|transaction|utr)\\b/i],\n  travel_details: [/\\b(flight|arrive|arrival|airport|landing)\\b/i],\n  taxi_request: [/\\b(taxi|pickup|pick up|airport transfer)\\b/i],\n  general_inquiry: [/\\b(hello|hi|enquiry|information|interested)\\b/i],\n};\n\nconst intents = [];\nfor (const [intent, patterns] of Object.entries(INTENT_PATTERNS)) {\n  for (const p of patterns) { if (p.test(text)) { intents.push(intent); break; } }\n}\nif (intents.length === 0) intents.push('general_inquiry');\n\n// Entity extraction\nconst entities = {};\nconst nameMatch = text.match(/(?:my name is|i am|this is)\\s+([A-Z][a-z]+(?: [A-Z][a-z]+)*)/i);\nif (nameMatch) entities.patient_name = nameMatch[1];\nconst condMatch = text.match(/\\b(back pain|arthritis|psoriasis|diabetes|stress|burnout|sinusitis|eczema|sciatica|neck pain|weight|cancer)\\b/i);\nif (condMatch) entities.health_condition = condMatch[1];\nconst dateMatch = text.match(/\\b(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{2,4})\\b/);\nif (dateMatch) entities.arrival_date = dateMatch[0];\nconst durMatch = text.match(/(\\d+)\\s*(?:days?|weeks?)/i);\nif (durMatch) entities.stay_duration = durMatch[0];\n\nreturn [{ json: { ...($json), intents, entities } }];"
+      },
+      "id": "5",
+      "name": "Message Analyzer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        550,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT p.*, c.id as case_id, c.status, c.persona, c.priority, cc.summary, cc.key_facts FROM patients p LEFT JOIN cases c ON c.patient_id = p.id LEFT JOIN conversation_context cc ON cc.case_id = c.id WHERE p.phone = '{{ $json.sender }}' OR p.email = '{{ $json.sender }}' ORDER BY c.updated_at DESC LIMIT 1;"
+      },
+      "id": "6",
+      "name": "Case Lookup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        750,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Persona Classifier & Priority Scorer\nconst intents = $json.intents || [];\nconst entities = $json.entities || {};\n\nlet persona = 'GENERAL AYURVEDA INTEREST';\nlet score = 0;\n\nif (intents.includes('admission_inquiry') && (entities.arrival_date || entities.stay_duration || entities.health_condition)) {\n  persona = 'SERIOUS ADMISSION'; score = 8;\n} else if (intents.includes('consultation_request')) {\n  persona = 'CONSULTATION FIRST'; score = 5;\n} else if (intents.includes('pricing_inquiry') && !entities.health_condition) {\n  persona = 'PRICE COMPARISON'; score = 3;\n} else if (entities.stay_duration && parseInt(entities.stay_duration) > 28) {\n  persona = 'LONG TERM PLANNING'; score = 5;\n}\n\nif (entities.arrival_date) score += 3;\nif (entities.stay_duration) score += 3;\nif (entities.health_condition) score += 2;\nif (intents.includes('room_availability')) score += 2;\nif (intents.includes('payment_confirmation')) score += 4;\n\nconst priority = score >= 8 ? 'HIGH' : (score >= 4 ? 'MEDIUM' : 'LOW');\n\nreturn [{ json: { ...($json), persona, priority, priority_score: score } }];"
+      },
+      "id": "7",
+      "name": "Persona & Priority Scorer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        950,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.intents.includes('payment_confirmation') }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "8",
+      "name": "Payment Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Payment detected — extract reference and notify staff\nconst content = $json.content || '';\nconst utrMatch = content.match(/\\b[A-Z0-9]{12,22}\\b/);\n\nreturn [{ json: {\n  payment_detected: true,\n  reference: utrMatch ? utrMatch[0] : null,\n  case_id: $json.case_id,\n  patient_name: $json.entities?.patient_name || $json.sender,\n  action: 'NOTIFY_STAFF_PAYMENT'\n} }];"
+      },
+      "id": "9",
+      "name": "Payment Handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1350,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.persona }}",
+              "value2": "SERIOUS ADMISSION"
+            }
+          ]
+        }
+      },
+      "id": "10",
+      "name": "Intake Form Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1350,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "chat",
+        "prompt": "={{ $json.content }}",
+        "systemPrompt": "You are the Vaidyagrama Admissions AI. Patient: {{ $json.entities.patient_name || 'Unknown' }}. Persona: {{ $json.persona }}. Priority: {{ $json.priority }}. Previous context: {{ $json.summary || 'First contact' }}. Known facts: {{ JSON.stringify($json.key_facts || {}) }}. Reply in a warm, professional tone. Never confirm room before payment."
+      },
+      "id": "11",
+      "name": "AI Draft Generator",
+      "type": "n8n-nodes-base.aiAgent",
+      "typeVersion": 1,
+      "position": [
+        1550,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO draft_replies (case_id, ai_generated_content, status) VALUES ('{{ $json.case_id }}', '{{ $json.output }}', 'PENDING');"
+      },
+      "id": "12",
+      "name": "Store Draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Admissions Response Approval",
+        "formDescription": "Review and approve the AI-generated response before sending.",
+        "formFields": {
+          "field": [
+            {
+              "fieldLabel": "Patient",
+              "defaultValue": "={{ $json.entities.patient_name || $json.sender }}"
+            },
+            {
+              "fieldLabel": "Persona / Priority",
+              "defaultValue": "={{ $json.persona }} / {{ $json.priority }}"
+            },
+            {
+              "fieldLabel": "AI Draft",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $json.output }}"
+            },
+            {
+              "fieldLabel": "Staff Notes",
+              "fieldType": "textarea",
+              "defaultValue": ""
+            }
+          ]
+        }
+      },
+      "id": "13",
+      "name": "Staff Approval Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 1,
+      "position": [
+        1950,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO audit_logs (action_type, actor, actor_type, case_id, details) VALUES ('message_processed', 'AI System', 'AI', '{{ $json.case_id }}', '{{ JSON.stringify({ intents: $json.intents, persona: $json.persona, priority: $json.priority }) }}');"
+      },
+      "id": "14",
+      "name": "Audit Logger",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO conversation_context (case_id, summary, key_facts, last_interaction_at, updated_at) VALUES ('{{ $json.case_id }}', '{{ $json.content.substring(0, 500) }}', '{{ JSON.stringify($json.entities) }}', NOW(), NOW()) ON CONFLICT (case_id) DO UPDATE SET summary = CONCAT(conversation_context.summary, ' | ', EXCLUDED.summary), key_facts = conversation_context.key_facts || EXCLUDED.key_facts, last_interaction_at = NOW(), updated_at = NOW();"
+      },
+      "id": "15",
+      "name": "Update Conversation Memory",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        950,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.intents.includes('taxi_request') }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "16",
+      "name": "Taxi Request Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1350,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO taxi_coordination (case_id, pickup_location, flight_number, status) VALUES ('{{ $json.case_id }}', '{{ $json.entities.pickup_location || \"Coimbatore Airport\" }}', '{{ $json.entities.flight_number || null }}', 'requested');"
+      },
+      "id": "17",
+      "name": "Create Taxi Booking",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        1550,
+        900
+      ]
+    }
+  ],
+  "connections": {
+    "1": {
+      "main": [
+        [
+          {
+            "node": "4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2": {
+      "main": [
+        [
+          {
+            "node": "4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3": {
+      "main": [
+        [
+          {
+            "node": "4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4": {
+      "main": [
+        [
+          {
+            "node": "5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5": {
+      "main": [
+        [
+          {
+            "node": "6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6": {
+      "main": [
+        [
+          {
+            "node": "7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7": {
+      "main": [
+        [
+          {
+            "node": "8",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "14",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "15",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8": {
+      "main": [
+        [
+          {
+            "node": "9",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "10",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "16",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10": {
+      "main": [
+        [
+          {
+            "node": "11",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11": {
+      "main": [
+        [
+          {
+            "node": "12",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12": {
+      "main": [
+        [
+          {
+            "node": "13",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "16": {
+      "main": [
+        [
+          {
+            "node": "17",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "meta": null,
+  "pinData": null,
+  "versionId": "801ec8c3-9d09-4335-95e3-de976a72c32e",
+  "activeVersionId": null,
+  "versionCounter": 2,
+  "triggerCount": 0,
+  "shared": [
+    {
+      "updatedAt": "2026-03-12T17:18:38.410Z",
+      "createdAt": "2026-03-12T17:18:38.410Z",
+      "role": "workflow:owner",
+      "workflowId": "lneaHp1ejmHIzHWR",
+      "projectId": "4nkU8MC5uRU8tFaB",
+      "project": {
+        "updatedAt": "2026-03-11T13:53:29.949Z",
+        "createdAt": "2026-03-11T13:35:41.144Z",
+        "id": "4nkU8MC5uRU8tFaB",
+        "name": "AyuIQ",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "creatorId": "986d95ec-c504-45c3-98d8-138ca25fe639"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": null
+}

@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Local backups
+.backups/
+
+# Development & testing
+*.test.js
+coverage/
+.nyc_output/
+
+# Git / CI
+.git/
+.github/
+.gitignore
+
+# n8n workflows (deployed separately)
+n8n_workflows/
+n8n-deploy/
+
+# Docs and local tools
+*.md
+*.docx
+*.n8n
+Api.txt
+
+# Logs
+*.log
+logs/

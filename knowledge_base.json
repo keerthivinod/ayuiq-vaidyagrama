@@ -1,0 +1,296 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-03-12",
+  "source": "https://www.vaidyagrama.com",
+  "sections": {
+    "about": {
+      "title": "About Vaidyagrama",
+      "content": "Vaidyagrama is an authentic Ayurveda Healing Village set in over 40 acres of eco-friendly land located in Coimbatore, at the Tamil Nadu–Kerala border, India. It is an Ayurveda treatment center approved by the Government of India and accredited by NABH (National Accreditation Board for Hospitals & Healthcare Providers). The hospital offers traditional and effective healing under the guidance of experienced Ayurvedic physicians (Vaidyas).",
+      "key_facts": {
+        "location": "Coimbatore, Tamil Nadu, India (Tamil Nadu–Kerala border)",
+        "accreditation": "NABH accredited, Government of India approved",
+        "campus_size": "40+ acres eco-friendly land",
+        "philosophy": "Traditional Ayurveda healing village focused on authentic, personalized care"
+      }
+    },
+    "treatments": {
+      "title": "Treatments & Therapies",
+      "panchakarma": [
+        "Vamana (therapeutic emesis)",
+        "Virechana (purgation therapy)",
+        "Vasti/Basti — Snehavasti and Kashayavasti (medicated enema)",
+        "Nasya (nasal medication)",
+        "Raktamoksha (bloodletting therapy)"
+      ],
+      "therapies": [
+        {
+          "name": "Abhyanga",
+          "description": "Ayurvedic oil application with long strokes on bones and circular strokes around joints. Warm herb-infused oil suitable to patient's constitution."
+        },
+        {
+          "name": "Avagaham",
+          "description": "Immersion of body or limbs in herbal fluid or oil to reduce inflammation and accelerate healing."
+        },
+        {
+          "name": "Bahyavasti",
+          "description": "Pooling herbal fluids over body area. Includes Kativasti (back), Greevavasti (neck), Urovasti (chest)."
+        },
+        {
+          "name": "Dehadhara (Pizhichil)",
+          "description": "Warm herbal oil or milk poured over body. Rejuvenating therapy for nervous, muscular and skeletal systems."
+        },
+        {
+          "name": "Kashayadhara",
+          "description": "Herbal decoctions poured continuously over body. Treats rheumatoid arthritis, varicose veins, psoriasis, eczema."
+        },
+        {
+          "name": "Kativasti",
+          "description": "Warm oil pooled over lower back for disc prolapses, lumbar spondylosis, sciatica, chronic backache."
+        },
+        {
+          "name": "Nasya",
+          "description": "Medication through nasal passages for eyes, nose, throat, brain conditions."
+        },
+        {
+          "name": "Sirodhara",
+          "description": "Continuous flow of warm oil on forehead for deep relaxation and neurological conditions."
+        },
+        {
+          "name": "Navarakizhi",
+          "description": "Bolus massage with medicated rice for rejuvenation and nourishment."
+        },
+        {
+          "name": "Takradhara",
+          "description": "Medicated buttermilk poured on forehead for psoriasis and stress relief."
+        },
+        {
+          "name": "Lepanam",
+          "description": "Herbal pastes for skin purification, lymphatic congestion, fractures."
+        },
+        {
+          "name": "Marma Chikitsa",
+          "description": "Ayurvedic acupressure to reduce pain and promote healing energy."
+        },
+        {
+          "name": "Dhumam",
+          "description": "Herbal fumes for sinus, ear canal, and skin purification."
+        },
+        {
+          "name": "Gandharva Veda",
+          "description": "Ayurvedic music therapy using ragas and mantras for mind-body harmony."
+        },
+        {
+          "name": "Kayakalpa",
+          "description": "Complete rejuvenative program over weeks or months."
+        },
+        {
+          "name": "Peyadikrama",
+          "description": "Post-treatment reconditioning diet protocol."
+        },
+        {
+          "name": "Snehana",
+          "description": "Internal and external oleation using medicated ghees, oils, and fats."
+        },
+        {
+          "name": "Svedana",
+          "description": "Steam and heat therapies including nadi, parisheka, jentaka, and kuti methods."
+        }
+      ]
+    },
+    "conditions_treated": {
+      "title": "Conditions Regularly Treated",
+      "list": [
+        "Chronic back pain and joint pain",
+        "Arthritis (rheumatoid and osteoarthritis)",
+        "Psoriasis and eczema",
+        "Diabetes management",
+        "Stress and burnout",
+        "Weight management",
+        "Sinusitis and nasal allergies",
+        "Neck pain and cervical issues",
+        "Dermatitis and skin conditions",
+        "Hepatitis",
+        "Haemorrhoids and anal fissures",
+        "Neurological conditions",
+        "Cancer support (Ayurveda Cancer+ Clinic)",
+        "Prenatal and postnatal care",
+        "Anti-aging and rejuvenation",
+        "Sciatica",
+        "High blood sugar",
+        "Digestive disorders",
+        "Immunity building"
+      ]
+    },
+    "programs": {
+      "title": "Unique Programs",
+      "list": [
+        {
+          "name": "Ayurveda Stay",
+          "description": "Traditional treatment stay with personalized Panchakarma protocol."
+        },
+        {
+          "name": "Summer Retreat",
+          "description": "Age-reversing and youth-regaining seasonal retreat program."
+        },
+        {
+          "name": "Wellness Retreat",
+          "description": "Rest, reconnect, and renew wellness experience."
+        },
+        {
+          "name": "Ayu Care",
+          "description": "Specialized Ayurveda care program."
+        },
+        {
+          "name": "Diabetes Care",
+          "description": "Focused program for diabetes management through Ayurveda."
+        },
+        {
+          "name": "Stay + Work",
+          "description": "Combine treatment with remote work facilities."
+        },
+        {
+          "name": "Paricharaka",
+          "description": "International Ayurveda therapist training program."
+        }
+      ]
+    },
+    "consultation_process": {
+      "title": "Consultation Process",
+      "steps": [
+        "Step 1: Complimentary 15-minute chat to understand health issue and determine if Vaidyagrama can help. No diagnosis or prescription during free chat.",
+        "Step 2: Paid 30-minute consultation including listening, assessment, Ayurveda diagnosis, and prescription with guidance.",
+        "Step 3: Be at your device 5 minutes before session with all relevant information ready.",
+        "All information treated with 100% confidentiality."
+      ],
+      "modes": {
+        "online": [
+          "Google Meet",
+          "Zoom",
+          "Skype",
+          "WhatsApp"
+        ],
+        "onsite": "First consultation and follow-up appointments at Vaidyagrama campus"
+      },
+      "booking_urls": {
+        "initial_consultation": "https://www.vaidyagrama.com/online-initial-consultation.html",
+        "follow_up": "https://www.vaidyagrama.com/online-follow-up.html",
+        "treatment_booking": "https://vaidyagrama.checkfront.com/reserve/"
+      }
+    },
+    "admission_guidelines": {
+      "title": "Admission & Stay Guidelines",
+      "what_to_bring": [
+        "All relevant medical reports",
+        "Current medications (including allopathy) with sufficient stock for stay duration",
+        "Simple, comfortable, modest cotton clothing (old clothes preferred due to oil treatments)",
+        "Comfortable non-slippery footwear and 2-3 pairs of socks",
+        "Music system with relaxing music, mantras, or motivational talks",
+        "Light sweater or shawl",
+        "Scarves for head/neck protection from sun, wind, rain",
+        "Herbal mosquito repellent (rooms have nets)",
+        "Torch light",
+        "1-2 sheets for yoga mat"
+      ],
+      "international_travelers_extra": [
+        "3 copies of passport photo page",
+        "3 copies of visa stamp page",
+        "Bank notification for travellers' cheques"
+      ],
+      "do_not_bring": [
+        "High sugar items (chocolates, sweets)",
+        "Nuts and dried fruits",
+        "Excessive reading material",
+        "Videos, DVDs",
+        "Cosmetics, hair dye, nail polish",
+        "Smoking equipment, cigarettes, alcohol"
+      ],
+      "clothing_etiquette": "Culture requires clothing that covers legs completely and upper body with sleeves. Treatments require patients to be fully covered throughout the day to prevent illness during treatment.",
+      "daily_schedule_note": "Physicians advise against reading during treatment. Focus is on rest, healing, and inner reflection."
+    },
+    "travel_info": {
+      "title": "Travel Information",
+      "location": "Between Palakkad (Kerala) and Coimbatore (Tamil Nadu)",
+      "airports": [
+        {
+          "name": "Coimbatore International Airport",
+          "distance_km": 34,
+          "travel_time": "1 hour",
+          "taxi_fare_inr": 1300,
+          "taxi_fare_usd": 20,
+          "accepts_evisa": true
+        },
+        {
+          "name": "Cochin/Kochi Airport",
+          "distance_km": 141,
+          "travel_time": "3-4 hours",
+          "taxi_fare_inr": 5000,
+          "taxi_fare_usd": 75
+        },
+        {
+          "name": "Trichy Airport",
+          "distance_km": 239,
+          "travel_time": "4-5 hours",
+          "taxi_fare_inr": 5500,
+          "taxi_fare_usd": 80
+        }
+      ],
+      "railway_stations": [
+        {
+          "name": "Coimbatore Railway Station",
+          "distance_km": 22,
+          "travel_time": "35 minutes",
+          "taxi_fare_inr": 1000,
+          "taxi_fare_usd": 15
+        },
+        {
+          "name": "Palakkad Railway Station",
+          "distance_km": 40,
+          "travel_time": "50 minutes",
+          "taxi_fare_inr": 2000,
+          "taxi_fare_usd": 30
+        }
+      ],
+      "direct_flights_from": [
+        "Sri Lanka",
+        "Kuala Lumpur",
+        "Singapore",
+        "Sharjah"
+      ],
+      "visa_info": {
+        "medical_visa_required": true,
+        "note": "Medical visa required for all countries. E-visa cannot be extended. Coimbatore airport accepts e-visa. Visa processing takes 1-12 weeks."
+      },
+      "weather": {
+        "general": "Pleasant salubrious weather year-round. March-April hottest. Rooms stay below 30°C.",
+        "range": "18°C (64°F) to 35°C (95°F)"
+      },
+      "taxi_arrangement": "Inform Vaidyagrama in advance for airport transfer arrangement. Pre-paid taxis available at airports."
+    },
+    "contact": {
+      "title": "Contact Information",
+      "phone": [
+        "+91 422 2364200",
+        "+91 95855 27525"
+      ],
+      "toll_free": "1800 1232 230 (India only)",
+      "website": "https://www.vaidyagrama.com",
+      "booking_page": "https://www.vaidyagrama.com/booking.html"
+    },
+    "faq_topics": {
+      "title": "Frequently Asked Questions",
+      "categories": [
+        "Specialisations in Ayurveda",
+        "Disease concept in Ayurveda",
+        "Treatment approaches for specific conditions",
+        "How Ayurveda works",
+        "Panchakarma process",
+        "Pulse diagnosis",
+        "History of Ayurveda",
+        "Kerala Ayurvedic traditions",
+        "Immunity in Ayurveda",
+        "Shamana and Shodhana therapies",
+        "Individual treatment explanations (Vamana, Virechana, etc.)"
+      ]
+    }
+  }
+}

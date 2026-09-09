@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Room Management - Vaidyagrama Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #2D6A4F;
+            --primary-light: #40916C;
+            --primary-dark: #1B4332;
+            --secondary: #D4A373;
+            --cream: #FAF7F2;
+            --white: #FFFFFF;
+            --text: #1F2937;
+            --text-light: #6B7280;
+            --border: #E5E7EB;
+            --success: #10B981;
+            --warning: #F59E0B;
+            --danger: #EF4444;
+            --info: #3B82F6;
+            --sidebar-width: 260px;
+            --shadow: 0 1px 3px rgba(0,0,0,0.1);
+            --shadow-lg: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: #F3F4F6;
+            color: var(--text);
+            display: flex;
+            min-height: 100vh;
+        }
+        
+        /* Sidebar */
+        .sidebar {
+            width: var(--sidebar-width);
+            background: var(--primary-dark);
+            color: white;
+            padding: 1.5rem 0;
+            position: fixed;
+            height: 100vh;
+            overflow-y: auto;
+        }
+        
+        .sidebar-header {
+            padding: 0 1.5rem 1.5rem;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            margin-bottom: 1rem;
+        }
+        
+        .sidebar-logo {
+            font-size: 1.25rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .sidebar-logo span { color: var(--secondary); }
+        
+        .nav-section {
+            margin-bottom: 1.5rem;
+        }
+        
+        .nav-title {
+            padding: 0.5rem 1.5rem;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: rgba(255,255,255,0.5);
+        }
+        
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1.5rem;
+            color: rgba(255,255,255,0.8);
+            text-decoration: none;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        
+        .nav-item:hover, .nav-item.active {
+            background: rgba(255,255,255,0.1);
+            color: white;
+        }
+        
+        .nav-item.active {
+            border-left: 3px solid var(--secondary);
+        }
+        
+        .nav-icon { font-size: 1.1rem; }
+        
+        /* Main Content */
+        .main {
+            flex: 1;
+            margin-left: var(--sidebar-width);
+            padding: 1.5rem;
+        }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            background: var(--white);
+            padding: 1rem 1.5rem;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+        }
+        
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+        
+        .header-actions {
+            display: flex;
+            gap: 0.75rem;
+        }
+        
+        /* Cards */
+        .card {
+            background: var(--white);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            margin-bottom: 1.5rem;
+        }
+        
+        .card-header {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .card-title {
+            font-weight: 600;
+            font-size: 1rem;
+        }
+        
+        .card-body {
+            padding: 1.5rem;
+        }
+        
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        
+        .stat-card {
+            background: var(--white);
+            padding: 1.25rem;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+        }
+        
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-light);
+            margin-bottom: 0.5rem;
+        }
+        
+        .stat-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        
+        .stat-value.success { color: var(--success); }
+        .stat-value.warning { color: var(--warning); }
+        .stat-value.danger { color: var(--danger); }
+        
+        /* Tables */
+        .table-container {
+            overflow-x: auto;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        th, td {
+            padding: 0.875rem 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        th {
+            background: #F9FAFB;
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: var(--text-light);
+        }
+        
+        tr:hover { background: #F9FAFB; }
+        
+        /* Buttons */
+        .btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: var(--primary-dark); }
+        
+        .btn-secondary { background: #E5E7EB; color: var(--text); }
+        .btn-secondary:hover { background: #D1D5DB; }
+        
+        .btn-success { background: var(--success); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-warning { background: var(--warning); color: white; }
+        
+        .btn-sm { padding: 0.375rem 0.75rem; font-size: 0.8rem; }
+        
+        /* Status Badges */
+        .badge {
+            padding: 0.25rem 0.625rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        
+        .badge-success { background: #D1FAE5; color: #065F46; }
+        .badge-warning { background: #FEF3C7; color: #92400E; }
+        .badge-danger { background: #FEE2E2; color: #991B1B; }
+        .badge-info { background: #DBEAFE; color: #1E40AF; }
+        .badge-default { background: #F3F4F6; color: #374151; }
+        
+        /* Forms */
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        
+        .form-label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 500;
+            margin-bottom: 0.375rem;
+        }
+        
+        .form-input, .form-select {
+            width: 100%;
+            padding: 0.625rem;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+        
+        .form-input:focus, .form-select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.1);
+        }
+        
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        
+        .modal-overlay.active { display: flex; }
+        
+        .modal {
+            background: var(--white);
+            border-radius: 16px;
+            width: 90%;
+            max-width: 600px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        .modal-header {
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .modal-title { font-size: 1.125rem; font-weight: 600; }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: var(--text-light);
+        }
+        
+        .modal-body { padding: 1.5rem; }
+        
+        .modal-footer {
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+        }
+        
+        /* Room Grid */
+        .room-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+        
+        .room-card {
+            background: var(--white);
+            border-radius: 12px;
+            padding: 1rem;
+            box-shadow: var(--shadow);
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .room-card:hover { border-color: var(--primary); }
+        .room-card.selected { border-color: var(--primary); background: #F0FDF4; }
+        
+        .room-number {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+        
+        .room-info {
+            font-size: 0.85rem;
+            color: var(--text-light);
+            margin-top: 0.25rem;
+        }
+        
+        .room-status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 0.5rem;
+        }
+        
+        .room-status-dot.available { background: var(--success); }
+        .room-status-dot.occupied { background: var(--danger); }
+        .room-status-dot.reserved { background: var(--warning); }
+        .room-status-dot.maintenance { background: var(--text-light); }
+        
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 1.5rem;
+        }
+        
+        .tab {
+            padding: 0.75rem 1rem;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            color: var(--text-light);
+            font-weight: 500;
+        }
+        
+        .tab.active {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+        }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        /* Search */
+        .search-box {
+            position: relative;
+            max-width: 300px;
+        }
+        
+        .search-box input {
+            padding-left: 2.5rem;
+        }
+        
+        .search-box::before {
+            content: "🔍";
+            position: absolute;
+            left: 0.75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.9rem;
+        }
+        
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-light);
+        }
+        
+        .empty-state-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+        
+        @media (max-width: 768px) {
+            .sidebar { display: none; }
+            .main { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo">VG<span>Admin</span></div>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Overview</div>
+            <a class="nav-item active" onclick="showPage('dashboard')">
+                <span class="nav-icon">📊</span> Dashboard
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Room Management</div>
+            <a class="nav-item" onclick="showPage('rooms')">
+                <span class="nav-icon">🛏️</span> All Rooms
+            </a>
+            <a class="nav-item" onclick="showPage('properties')">
+                <span class="nav-icon">🏢</span> Properties
+            </a>
+            <a class="nav-item" onclick="showPage('categories')">
+                <span class="nav-icon">📋</span> Categories
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Bookings</div>
+            <a class="nav-item" onclick="showPage('bookings')">
+                <span class="nav-icon">📅</span> All Bookings
+            </a>
+            <a class="nav-item" onclick="showPage('checkin')">
+                <span class="nav-icon">✅</span> Check-in
+            </a>
+            <a class="nav-item" onclick="showPage('checkout')">
+                <span class="nav-icon">🚪</span> Check-out
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Operations</div>
+            <a class="nav-item" onclick="showPage('housekeeping')">
+                <span class="nav-icon">🧹</span> Housekeeping
+            </a>
+            <a class="nav-item" onclick="showPage('calendar')">
+                <span class="nav-icon">📆</span> Calendar
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Consultations</div>
+            <a class="nav-item" onclick="showPage('consultations')">
+                <span class="nav-icon">👨‍⚕️</span> All Consultations
+            </a>
+            <a class="nav-item" onclick="showPage('doctors')">
+                <span class="nav-icon">🩺</span> Doctors
+            </a>
+            <a class="nav-item" onclick="showPage('freeSessions')">
+                <span class="nav-icon">💬</span> Free Sessions
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Channels</div>
+            <a class="nav-item" onclick="showPage('agents')">
+                <span class="nav-icon">🤝</span> Agents
+            </a>
+            <a class="nav-item" onclick="showPage('channels')">
+                <span class="nav-icon">📱</span> Booking Channels
+            </a>
+        </div>
+        
+        <div class="nav-section">
+            <div class="nav-title">Reports</div>
+            <a class="nav-item" onclick="showPage('reports')">
+                <span class="nav-icon">📈</span> Reports
+            </a>
+        </div>
+    </nav>
+    
+    <!-- Main Content -->
+    <main class="main">
+        <div class="header">
+            <h1 class="page-title" id="pageTitle">Dashboard</h1>
+            <div class="header-actions">
+                <button class="btn btn-secondary btn-sm" onclick="refreshData()">🔄 Refresh</button>
+                <button class="btn btn-primary btn-sm" onclick="openModal('addRoom')">+ Add Room</button>
+            </div>
+        </div>
+        
+        <!-- Dashboard Page -->
+        <div id="page-dashboard" class="tab-content active">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">Total Rooms</div>
+                    <div class="stat-value" id="statTotalRooms">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Available</div>
+                    <div class="stat-value success" id="statAvailable">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Occupied</div>
+                    <div class="stat-value danger" id="statOccupied">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Today's Check-ins</div>
+                    <div class="stat-value" id="statCheckins">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Today's Check-outs</div>
+                    <div class="stat-value" id="statCheckouts">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Pending Bookings</div>
+                    <div class="stat-value warning" id="statPending">-</div>
+                </div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Recent Bookings</span>
+                    <button class="btn btn-secondary btn-sm" onclick="showPage('bookings')">View All</button>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Reference</th>
+                                    <th>Guest</th>
+                                    <th>Room</th>
+                                    <th>Check-in</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentBookings">
+                                <tr><td colspan="6" class="empty-state">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Rooms Page -->
+        <div id="page-rooms" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">All Rooms</span>
+                    <div class="search-box">
+                        <input type="text" class="form-input" placeholder="Search rooms..." onkeyup="filterRooms(this.value)">
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="room-grid" id="roomsGrid">
+                        <div class="empty-state">Loading...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Bookings Page -->
+        <div id="page-bookings" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">All Bookings</span>
+                    <select class="form-select" style="width: auto;" onchange="loadBookings(this.value)">
+                        <option value="">All Status</option>
+                        <option value="provisional">Provisional</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="checked_in">Checked In</option>
+                        <option value="checked_out">Checked Out</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Reference</th>
+                                    <th>Guest</th>
+                                    <th>Room</th>
+                                    <th>Dates</th>
+                                    <th>Total</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bookingsTable">
+                                <tr><td colspan="7" class="empty-state">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Housekeeping Page -->
+        <div id="page-housekeeping" class="tab-content">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">Ready</div>
+                    <div class="stat-value success" id="hkReady">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Dirty</div>
+                    <div class="stat-value danger" id="hkDirty">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">In Progress</div>
+                    <div class="stat-value warning" id="hkProgress">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Maintenance</div>
+                    <div class="stat-value" id="hkMaintenance">-</div>
+                </div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Room Status</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Room</th>
+                                    <th>Property</th>
+                                    <th>Status</th>
+                                    <th>Assigned To</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="housekeepingTable">
+                                <tr><td colspan="5" class="empty-state">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Consultations Page -->
+        <div id="page-consultations" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">All Consultations</span>
+                    <select class="form-select" style="width: auto;" onchange="loadConsultations(this.value)">
+                        <option value="">All Status</option>
+                        <option value="scheduled">Scheduled</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Reference</th>
+                                    <th>Guest</th>
+                                    <th>Doctor</th>
+                                    <th>Type</th>
+                                    <th>Date</th>
+                                    <th>Time</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="consultationsTable">
+                                <tr><td colspan="8" class="empty-state">Loading consultations...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Doctors Page -->
+        <div id="page-doctors" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Doctors / Vaidyas</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Specializations</th>
+                                    <th>Online</th>
+                                    <th>Onsite</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="doctorsTable">
+                                <tr><td colspan="5" class="empty-state">Loading doctors...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Free Sessions Page -->
+        <div id="page-freeSessions" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Free Session Requests</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Health Summary</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                </tr>
+                            </thead>
+                            <tbody id="freeSessionsTable">
+                                <tr><td colspan="5" class="empty-state">Loading requests...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Agents Page -->
+        <div id="page-agents" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Travel Agents</span>
+                    <button class="btn btn-primary btn-sm" onclick="openModal('addAgent')">+ Add Agent</button>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Company</th>
+                                    <th>Phone</th>
+                                    <th>Commission</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="agentsTable">
+                                <tr><td colspan="5" class="empty-state">Loading agents...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Channels Page -->
+        <div id="page-channels" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Booking Channels</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Channel</th>
+                                    <th>Code</th>
+                                    <th>Description</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="channelsTable">
+                                <tr><td colspan="4" class="empty-state">Loading channels...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Reports Page -->
+        <div id="page-reports" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Occupancy Report</span>
+                    <div style="display: flex; gap: 0.5rem;">
+                        <input type="date" class="form-input" id="reportStart" style="width: auto;">
+                        <input type="date" class="form-input" id="reportEnd" style="width: auto;">
+                        <button class="btn btn-primary btn-sm" onclick="loadReport()">Generate</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="stats-grid" style="margin-bottom: 1.5rem;">
+                        <div class="stat-card">
+                            <div class="stat-label">Total Revenue</div>
+                            <div class="stat-value" id="reportRevenue">₹0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Occupancy Rate</div>
+                            <div class="stat-value" id="reportOccupancy">0%</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Total Bookings</div>
+                            <div class="stat-value" id="reportBookings">0</div>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Property</th>
+                                    <th>Occupied</th>
+                                    <th>Revenue</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reportTable">
+                                <tr><td colspan="4" class="empty-state">Select date range and generate report</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    
+    <!-- Add Room Modal -->
+    <div class="modal-overlay" id="modal-addRoom">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title">Add New Room</span>
+                <button class="modal-close" onclick="closeModal('addRoom')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="addRoomForm">
+                    <div class="form-group">
+                        <label class="form-label">Room Number *</label>
+                        <input type="text" name="room_number" class="form-input" required placeholder="e.g., 101, 201A">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Property *</label>
+                        <select name="property_id" class="form-select" id="propertySelect" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <select name="category_id" class="form-select" id="categorySelect"></select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Room Type</label>
+                        <select name="room_type" class="form-select">
+                            <option value="standard">Standard</option>
+                            <option value="deluxe">Deluxe</option>
+                            <option value="suite">Suite</option>
+                            <option value="vip">VIP</option>
+                            <option value="vvip">VVIP</option>
+                            <option value="economy">Economy</option>
+                            <option value="apartment">Apartment</option>
+                            <option value="nivrittigrama">Nivrittigrama</option>
+                            <option value="ekanta">Ekanta</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Room Level</label>
+                        <select name="room_level" class="form-select">
+                            <option value="standard">Standard</option>
+                            <option value="vip">VIP</option>
+                            <option value="vvip">VVIP</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Facing</label>
+                        <select name="room_facing" class="form-select">
+                            <option value="front">Front</option>
+                            <option value="back">Back</option>
+                            <option value="side">Side</option>
+                            <option value="garden">Garden</option>
+                            <option value="pool">Pool</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Floor</label>
+                        <input type="number" name="floor_number" class="form-input" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Max Occupancy</label>
+                        <input type="number" name="max_occupancy" class="form-input" value="2" min="1">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Rate (INR)</label>
+                        <input type="number" name="rate_inr" class="form-input" placeholder="Leave empty to use category rate">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Directions / Notes</label>
+                        <textarea name="directions" class="form-input" rows="2"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('addRoom')">Cancel</button>
+                <button class="btn btn-primary" onclick="saveRoom()">Save Room</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = window.location.origin + '/api/v1/roomsys';
+        let currentPage = 'dashboard';
+        
+        // Navigation
+        function showPage(page) {
+            currentPage = page;
+            document.querySelectorAll('.tab-content').forEach(p => p.classList.remove('active'));
+            document.getElementById('page-' + page).classList.add('active');
+            
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            event.target.closest('.nav-item')?.classList.add('active');
+            
+            const titles = {
+                dashboard: 'Dashboard',
+                rooms: 'Room Management',
+                bookings: 'Bookings',
+                housekeeping: 'Housekeeping',
+                reports: 'Reports',
+                consultations: 'Consultations',
+                doctors: 'Doctors',
+                freeSessions: 'Free Sessions',
+                agents: 'Agents',
+                channels: 'Channels'
+            };
+            document.getElementById('pageTitle').textContent = titles[page] || page;
+            
+            loadPageData(page);
+        }
+        
+        async function loadPageData(page) {
+            switch(page) {
+                case 'dashboard': loadDashboard(); break;
+                case 'rooms': loadRooms(); break;
+                case 'properties': loadProperties(); break;
+                case 'categories': loadCategories(); break;
+                case 'bookings': loadBookings(); break;
+                case 'checkin': loadCheckin(); break;
+                case 'checkout': loadCheckout(); break;
+                case 'housekeeping': loadHousekeeping(); break;
+                case 'calendar': loadCalendar(); break;
+                case 'consultations': loadConsultations(); break;
+                case 'doctors': loadDoctors(); break;
+                case 'freeSessions': loadFreeSessions(); break;
+                case 'agents': loadAgents(); break;
+                case 'channels': loadChannels(); break;
+                case 'reports': loadReport(); break;
+            }
+        }
+        
+        // Load Dashboard
+        async function loadDashboard() {
+            try {
+                // Get rooms
+                const roomsRes = await fetch(API + '/', { headers: { 'Authorization': 'Bearer admin' } });
+                const rooms = await roomsRes.json();
+                
+                const total = rooms.length;
+                const available = rooms.filter(r => r.status === 'available').length;
+                const occupied = rooms.filter(r => r.status === 'occupied').length;
+                
+                document.getElementById('statTotalRooms').textContent = total;
+                document.getElementById('statAvailable').textContent = available;
+                document.getElementById('statOccupied').textContent = occupied;
+                
+                // Get today's bookings
+                const today = new Date().toISOString().split('T')[0];
+                const bookingsRes = await fetch(API + '/bookings?check_in=' + today, { headers: { 'Authorization': 'Bearer admin' } });
+                const bookings = await bookingsRes.json();
+                
+                document.getElementById('statCheckins').textContent = bookings.length;
+                
+                // Recent bookings
+                const recentRes = await fetch(API + '/bookings?limit=5', { headers: { 'Authorization': 'Bearer admin' } });
+                const recent = await recentRes.json();
+                
+                renderRecentBookings(recent);
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        function renderRecentBookings(bookings) {
+            const tbody = document.getElementById('recentBookings');
+            if (!bookings.length) {
+                tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No recent bookings</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = bookings.map(b => `
+                <tr>
+                    <td><code>${b.booking_reference}</code></td>
+                    <td>${b.guest_name}</td>
+                    <td>${b.room_number || '-'}</td>
+                    <td>${b.check_in_date}</td>
+                    <td><span class="badge badge-${getStatusBadge(b.status)}">${b.status}</span></td>
+                    <td>
+                        <button class="btn btn-secondary btn-sm" onclick="viewBooking('${b.id}')">View</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        
+        function getStatusBadge(status) {
+            const map = {
+                'provisional': 'warning',
+                'confirmed': 'success',
+                'checked_in': 'info',
+                'checked_out': 'default',
+                'cancelled': 'danger'
+            };
+            return map[status] || 'default';
+        }
+        
+        // Load Rooms
+        async function loadRooms() {
+            try {
+                const res = await fetch(API + '/', { headers: { 'Authorization': 'Bearer admin' } });
+                const rooms = await res.json();
+                
+                const grid = document.getElementById('roomsGrid');
+                if (!rooms.length) {
+                    grid.innerHTML = '<div class="empty-state">No rooms added yet</div>';
+                    return;
+                }
+                
+                grid.innerHTML = rooms.map(r => `
+                    <div class="room-card" onclick="editRoom('${r.id}')">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span class="room-number">${r.room_number}</span>
+                            <span class="room-status-dot ${r.status}"></span>
+                        </div>
+                        <div class="room-info">${r.property_name || ''}</div>
+                        <div class="room-info">${r.room_type} • ${r.room_facing} facing</div>
+                        <div style="margin-top: 0.5rem; display: flex; justify-content: space-between;">
+                            <span class="badge badge-${r.status === 'available' ? 'success' : r.status === 'occupied' ? 'danger' : 'warning'}">${r.status}</span>
+                            <span style="font-weight: 600; color: var(--primary);">₹${r.rate_inr || r.category_rate || 0}</span>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Bookings
+        async function loadBookings(status = '') {
+            const url = status ? API + '/bookings?status=' + status : API + '/bookings';
+            try {
+                const res = await fetch(url, { headers: { 'Authorization': 'Bearer admin' } });
+                const bookings = await res.json();
+                
+                const tbody = document.getElementById('bookingsTable');
+                if (!bookings.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No bookings found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = bookings.map(b => `
+                    <tr>
+                        <td><code>${b.booking_reference}</code></td>
+                        <td>${b.guest_name}<br><small>${b.guest_phone || ''}</small></td>
+                        <td>${b.room_number || '-'}</td>
+                        <td>${b.check_in_date} - ${b.check_out_date}<br><small>${b.number_of_nights} nights</small></td>
+                        <td>₹${b.total_inr}</td>
+                        <td><span class="badge badge-${getStatusBadge(b.status)}">${b.status}</span></td>
+                        <td>
+                            <button class="btn btn-secondary btn-sm" onclick="viewBooking('${b.id}')">View</button>
+                            ${b.status === 'confirmed' ? `<button class="btn btn-success btn-sm" onclick="checkin('${b.id}')">Check-in</button>` : ''}
+                            ${b.status === 'checked_in' ? `<button class="btn btn-warning btn-sm" onclick="checkout('${b.id}')">Check-out</button>` : ''}
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Housekeeping
+        async function loadHousekeeping() {
+            try {
+                const res = await fetch(API + '/housekeeping', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const ready = data.filter(d => d.status === 'ready').length;
+                const dirty = data.filter(d => d.status === 'dirty').length;
+                const progress = data.filter(d => d.status === 'cleaning_in_progress').length;
+                const maintenance = data.filter(d => d.status === 'maintenance_required').length;
+                
+                document.getElementById('hkReady').textContent = ready;
+                document.getElementById('hkDirty').textContent = dirty;
+                document.getElementById('hkProgress').textContent = progress;
+                document.getElementById('hkMaintenance').textContent = maintenance;
+                
+                const tbody = document.getElementById('housekeepingTable');
+                tbody.innerHTML = data.map(d => `
+                    <tr>
+                        <td><strong>${d.room_number}</strong></td>
+                        <td>${d.property_name || '-'}</td>
+                        <td><span class="badge badge-${d.status === 'ready' ? 'success' : d.status === 'dirty' ? 'danger' : 'warning'}">${d.status}</span></td>
+                        <td>${d.assigned_to || '-'}</td>
+                        <td>
+                            <button class="btn btn-success btn-sm" onclick="updateHousekeeping('${d.room_id}', 'ready')">Mark Ready</button>
+                            <button class="btn btn-warning btn-sm" onclick="updateHousekeeping('${d.room_id}', 'dirty')">Mark Dirty</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Report
+        async function loadReport() {
+            const start = document.getElementById('reportStart').value || '2024-01-01';
+            const end = document.getElementById('reportEnd').value || new Date().toISOString().split('T')[0];
+            
+            try {
+                const res = await fetch(API + '/reports/occupancy?start_date=' + start + '&end_date=' + end, { 
+                    headers: { 'Authorization': 'Bearer admin' } 
+                });
+                const data = await res.json();
+                
+                document.getElementById('reportRevenue').textContent = '₹' + (data.summary?.total_revenue || 0).toLocaleString();
+                document.getElementById('reportOccupancy').textContent = (data.summary?.avg_occupancy || 0) + '%';
+                document.getElementById('reportBookings').textContent = data.summary?.total_bookings || 0;
+                
+                const tbody = document.getElementById('reportTable');
+                tbody.innerHTML = data.records?.map(r => `
+                    <tr>
+                        <td>${r.date}</td>
+                        <td>${r.property_name || '-'}</td>
+                        <td>${r.occupied}/${r.total_rooms}</td>
+                        <td>₹${(r.revenue || 0).toLocaleString()}</td>
+                    </tr>
+                `).join('') || '<tr><td colspan="4" class="empty-state">No data</td></tr>';
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Modal functions
+        function openModal(id) {
+            if (id === 'addRoom') {
+                loadProperties();
+                loadCategories();
+            }
+            document.getElementById('modal-' + id).classList.add('active');
+        }
+        
+        function closeModal(id) {
+            document.getElementById('modal-' + id).classList.remove('active');
+        }
+        
+        async function loadProperties() {
+            try {
+                const res = await fetch(API + '/properties', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                document.getElementById('propertySelect').innerHTML = data.map(p => 
+                    `<option value="${p.id}">${p.name}</option>`
+                ).join('');
+            } catch (e) {}
+        }
+        
+        async function loadCategories() {
+            try {
+                const res = await fetch(API + '/categories', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                document.getElementById('categorySelect').innerHTML = data.map(c => 
+                    `<option value="${c.id}">${c.name} (₹${c.base_rate_inr})</option>`
+                ).join('');
+            } catch (e) {}
+        }
+        
+        async function saveRoom() {
+            const form = document.getElementById('addRoomForm');
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData);
+            
+            // Convert numbers
+            if (data.floor_number) data.floor_number = parseInt(data.floor_number);
+            if (data.max_occupancy) data.max_occupancy = parseInt(data.max_occupancy);
+            if (data.rate_inr) data.rate_inr = parseInt(data.rate_inr);
+            
+            try {
+                const res = await fetch(API + '/', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer admin'
+                    },
+                    body: JSON.stringify(data)
+                });
+                
+                if (res.ok) {
+                    closeModal('addRoom');
+                    form.reset();
+                    loadRooms();
+                    alert('Room added successfully!');
+                } else {
+                    const err = await res.json();
+                    alert(err.error || 'Failed to add room');
+                }
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+        
+        async function checkin(id) {
+            if (!confirm('Confirm check-in for this guest?')) return;
+            
+            try {
+                await fetch(API + '/bookings/' + id + '/checkin', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer admin' }
+                });
+                loadBookings();
+                loadDashboard();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+        
+        async function checkout(id) {
+            if (!confirm('Confirm check-out for this guest?')) return;
+            
+            try {
+                await fetch(API + '/bookings/' + id + '/checkout', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer admin' }
+                });
+                loadBookings();
+                loadDashboard();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+        
+        async function updateHousekeeping(roomId, status) {
+            try {
+                await fetch(API + '/housekeeping', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer admin'
+                    },
+                    body: JSON.stringify({ room_id: roomId, status })
+                });
+                loadHousekeeping();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+        
+        function refreshData() {
+            loadPageData(currentPage);
+        }
+        
+        // Load Consultations
+        async function loadConsultations(status = '') {
+            const url = status ? API + '/consultations?status=' + status : API + '/consultations';
+            try {
+                const res = await fetch(url, { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const tbody = document.getElementById('consultationsTable');
+                if (!data.length) {
+                    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No consultations found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.map(c => `
+                    <tr>
+                        <td><code>${c.consultation_reference}</code></td>
+                        <td>${c.guest_name}</td>
+                        <td>${c.doctor_name || '-'}</td>
+                        <td>${c.consultation_type_name || '-'}</td>
+                        <td>${c.consultation_date}</td>
+                        <td>${c.start_time}</td>
+                        <td><span class="badge badge-${c.status === 'completed' ? 'success' : c.status === 'cancelled' ? 'danger' : 'warning'}">${c.status}</span></td>
+                        <td>
+                            <button class="btn btn-secondary btn-sm" onclick="viewConsultation('${c.id}')">View</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Doctors
+        async function loadDoctors() {
+            try {
+                const res = await fetch(API + '/doctors', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const tbody = document.getElementById('doctorsTable');
+                if (!data.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No doctors found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.map(d => `
+                    <tr>
+                        <td><strong>${d.full_name}</strong></td>
+                        <td>${(d.specializations || []).join(', ')}</td>
+                        <td>${d.is_available_online ? '✅' : '❌'}</td>
+                        <td>${d.is_available_onsite ? '✅' : '❌'}</td>
+                        <td><span class="badge badge-${d.is_active ? 'success' : 'default'}">${d.is_active ? 'Active' : 'Inactive'}</span></td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Free Sessions
+        async function loadFreeSessions() {
+            try {
+                const res = await fetch(API + '/free-sessions', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const tbody = document.getElementById('freeSessionsTable');
+                if (!data.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No requests found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.map(s => `
+                    <tr>
+                        <td>${s.guest_name}</td>
+                        <td>${s.guest_email}</td>
+                        <td>${s.health_issue_summary || '-'}</td>
+                        <td><span class="badge badge-${s.status === 'pending' ? 'warning' : 'success'}">${s.status}</span></td>
+                        <td>${s.created_at?.split('T')[0] || '-'}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Agents
+        async function loadAgents() {
+            try {
+                const res = await fetch(API + '/agents', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const tbody = document.getElementById('agentsTable');
+                if (!data.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No agents found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.map(a => `
+                    <tr>
+                        <td><strong>${a.name}</strong></td>
+                        <td>${a.company_name || '-'}</td>
+                        <td>${a.phone || '-'}</td>
+                        <td>${a.commission_percent || 10}%</td>
+                        <td><span class="badge badge-${a.is_active ? 'success' : 'default'}">${a.is_active ? 'Active' : 'Inactive'}</span></td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Channels
+        async function loadChannels() {
+            try {
+                const res = await fetch(API + '/channels', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                
+                const tbody = document.getElementById('channelsTable');
+                if (!data.length) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No channels found</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.map(c => `
+                    <tr>
+                        <td><strong>${c.name}</strong></td>
+                        <td><code>${c.code}</code></td>
+                        <td>${c.description || '-'}</td>
+                        <td><span class="badge badge-${c.is_active ? 'success' : 'default'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Properties
+        async function loadProperties() {
+            try {
+                const res = await fetch(API + '/properties', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                // Render properties...
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Categories
+        async function loadCategories() {
+            try {
+                const res = await fetch(API + '/categories', { headers: { 'Authorization': 'Bearer admin' } });
+                const data = await res.json();
+                // Render categories...
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        
+        // Load Checkin
+        async function loadCheckin() {
+            // Load check-in queue
+        }
+        
+        // Load Checkout
+        async function loadCheckout() {
+            // Load check-out queue
+        }
+        
+        // Load Calendar
+        async function loadCalendar() {
+            // Load availability calendar
+        }
+        
+        // Initialize
+        loadDashboard();
+        
+        // Set default dates for reports
+        const today = new Date();
+        const thirtyDaysAgo = new Date(today);
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        
+        document.getElementById('reportEnd').value = today.toISOString().split('T')[0];
+        document.getElementById('reportStart').value = thirtyDaysAgo.toISOString().split('T')[0];
+    </script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+{
+  "name": "02 — AyuIQ Approval Bridge (Draft → Patient)",
+  "description": "Triggered when staff approves a draft on the dashboard. Routes to WhatsApp or Email based on patient's channel.",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "approve-draft",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook (Staff Approves Draft)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [0, 200],
+      "notesInFlow": true,
+      "notes": "Triggered by dashboard. Payload: { draft_id, case_id, channel, patient_phone, patient_email, draft_content }"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE draft_replies SET status = 'SENT', approved_by = '{{ $json.body.staff_id || 'staff' }}' WHERE id = '{{ $json.body.draft_id }}' RETURNING case_id, ai_generated_content, staff_edited_content;",
+        "options": {}
+      },
+      "id": "2",
+      "name": "Mark Draft as Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 200],
+      "notesInFlow": true,
+      "notes": "FIXED: Uses correct column name ai_generated_content. Updates status to SENT (not just APPROVED)."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE cases SET first_response_at = COALESCE(first_response_at, NOW()), updated_at = NOW() WHERE id = '{{ $('Webhook (Staff Approves Draft)').item.json.body.case_id }}';"
+      },
+      "id": "3",
+      "name": "Update SLA First Response",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [250, 340],
+      "notesInFlow": true,
+      "notes": "Records time of first response for SLA tracking."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $('Webhook (Staff Approves Draft)').item.json.body.channel }}",
+              "operation": "equals",
+              "value2": "WHATSAPP"
+            }
+          ]
+        }
+      },
+      "id": "4",
+      "name": "Route by Channel",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [500, 200],
+      "notesInFlow": true,
+      "notes": "TRUE → WhatsApp send. FALSE → Email send."
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.WHATSAPP_API_URL }}/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.WHATSAPP_ACCESS_TOKEN }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Webhook (Staff Approves Draft)').item.json.body.patient_phone, type: 'text', text: { body: $('Webhook (Staff Approves Draft)').item.json.body.draft_content } }) }}"
+      },
+      "id": "5",
+      "name": "Send via WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [760, 100],
+      "notesInFlow": true,
+      "notes": "FIXED: Uses env variables instead of hardcoded tokens. Sends to patient's WhatsApp."
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook (Staff Approves Draft)').item.json.body.patient_email }}",
+        "subject": "=Update from {{ $env.HOSPITAL_NAME || 'Our Admissions Team' }}",
+        "message": "={{ $('Webhook (Staff Approves Draft)').item.json.body.draft_content }}",
+        "options": {
+          "replyTo": "={{ $env.EMAIL_FROM }}",
+          "fromName": "={{ $env.EMAIL_FROM_NAME || $env.HOSPITAL_NAME + ' Admissions' }}"
+        }
+      },
+      "id": "6",
+      "name": "Send via Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [760, 300],
+      "notesInFlow": true,
+      "notes": "Uses hospital's configured email. Subject includes hospital name."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO messages (case_id, sender_type, channel, content) VALUES ('{{ $('Webhook (Staff Approves Draft)').item.json.body.case_id }}', 'STAFF', '{{ $('Webhook (Staff Approves Draft)').item.json.body.channel }}', '{{ $('Webhook (Staff Approves Draft)').item.json.body.draft_content.replace(/'/g, \"''\") }}');"
+      },
+      "id": "7",
+      "name": "Log Sent Message",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [1000, 200],
+      "notesInFlow": true,
+      "notes": "Persists the sent message in message history for conversation continuity."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, channel: $('Webhook (Staff Approves Draft)').item.json.body.channel } }}"
+      },
+      "id": "8",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1000, 350]
+    }
+  ],
+  "connections": {
+    "Webhook (Staff Approves Draft)": {
+      "main": [
+        [
+          { "node": "Mark Draft as Sent", "type": "main", "index": 0 },
+          { "node": "Update SLA First Response", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Mark Draft as Sent": {
+      "main": [[{ "node": "Route by Channel", "type": "main", "index": 0 }]]
+    },
+    "Route by Channel": {
+      "main": [
+        [{ "node": "Send via WhatsApp", "type": "main", "index": 0 }],
+        [{ "node": "Send via Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send via WhatsApp": {
+      "main": [[{ "node": "Log Sent Message", "type": "main", "index": 0 }]]
+    },
+    "Send via Email": {
+      "main": [
+        [{ "node": "Log Sent Message", "type": "main", "index": 0 }],
+        [{ "node": "Respond 200", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "_ayuiq_notes": "FIXED BUGS: (1) column name ai_generated_content, (2) WhatsApp token from env var not hardcoded, (3) hospital name in email subject, (4) SLA tracking, (5) message logging."
+}

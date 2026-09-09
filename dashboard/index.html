@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vaidyagrama | Hospital Operations Intelligence</title>
+    <meta name="description" content="Enterprise hospital admissions & patient journey management for Vaidyagrama Ayurveda Healing Village." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+
+    <!-- ===== SIDEBAR ===== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-logo">
+        <div class="logo-icon">🌿</div>
+        <div class="logo-text">
+          <span class="logo-name">Vaidyagrama</span>
+          <span class="logo-sub">Operations Intelligence</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <!-- CORE -->
+        <div class="nav-section-label">Core</div>
+        <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
+          <span class="nav-icon">📊</span><span>Dashboard</span>
+        </a>
+        <a href="#" class="nav-item" data-view="cases" id="nav-cases">
+          <span class="nav-icon">🗂️</span><span>Cases</span>
+          <span class="nav-badge" id="badge-cases">12</span>
+        </a>
+        <a href="#" class="nav-item" data-view="approvals" id="nav-approvals">
+          <span class="nav-icon">✍️</span><span>Approvals</span>
+          <span class="nav-badge urgent" id="badge-approvals">3</span>
+        </a>
+        <a href="#" class="nav-item" data-view="payments" id="nav-payments">
+          <span class="nav-icon">💳</span><span>Payments</span>
+          <span class="nav-badge urgent" id="badge-payments">3</span>
+        </a>
+
+        <!-- OPERATIONS -->
+        <div class="nav-divider"></div>
+        <div class="nav-section-label">Operations</div>
+        <a href="#" class="nav-item" data-view="journey" id="nav-journey">
+          <span class="nav-icon">🗺️</span><span>Patient Journey</span>
+        </a>
+        <a href="#" class="nav-item" data-view="consultations" id="nav-consultations">
+          <span class="nav-icon">🩺</span><span>Consultations</span>
+        </a>
+        <a href="#" class="nav-item" data-view="taxi" id="nav-taxi">
+          <span class="nav-icon">🚕</span><span>Taxi Coordination</span>
+          <span class="nav-badge" id="badge-taxi">2</span>
+        </a>
+        <a href="#" class="nav-item" data-view="occupancy" id="nav-occupancy">
+          <span class="nav-icon">🏠</span><span>Occupancy & Revenue</span>
+        </a>
+        <a href="#" class="nav-item" data-view="followups" id="nav-followups">
+          <span class="nav-icon">📬</span><span>Follow-ups</span>
+          <span class="nav-badge urgent" id="badge-followups">2</span>
+        </a>
+
+        <!-- INTELLIGENCE -->
+        <div class="nav-divider"></div>
+        <div class="nav-section-label">Intelligence</div>
+        <a href="#" class="nav-item" data-view="insights" id="nav-insights">
+          <span class="nav-icon">📈</span><span>Analytics</span>
+        </a>
+        <a href="#" class="nav-item" data-view="knowledge" id="nav-knowledge">
+          <span class="nav-icon">📚</span><span>Knowledge Base</span>
+        </a>
+        <a href="#" class="nav-item" data-view="templates" id="nav-templates">
+          <span class="nav-icon">📝</span><span>Templates</span>
+        </a>
+        <a href="#" class="nav-item" data-view="automations" id="nav-automations">
+          <span class="nav-icon">⚡</span><span>Automations</span>
+        </a>
+
+        <!-- ADMIN -->
+        <div class="nav-divider"></div>
+        <div class="nav-section-label">Admin</div>
+        <a href="#" class="nav-item" data-view="staff" id="nav-staff">
+          <span class="nav-icon">👥</span><span>Staff Management</span>
+        </a>
+        <a href="#" class="nav-item" data-view="integrations" id="nav-integrations">
+          <span class="nav-icon">🔌</span><span>Integrations</span>
+        </a>
+        <a href="#" class="nav-item" data-view="audit" id="nav-audit">
+          <span class="nav-icon">🔍</span><span>Audit Log</span>
+        </a>
+        <a href="#" class="nav-item" data-view="settings" id="nav-settings">
+          <span class="nav-icon">⚙️</span><span>System Settings</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="agent-status">
+          <span class="status-dot active"></span>
+          <span>Agent Online</span>
+        </div>
+        <div class="staff-user">
+          <div class="avatar">A</div>
+          <span>Admissions Lead</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ===== MAIN CONTENT ===== -->
+    <main class="main-content" id="main-content">
+
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" id="menu-toggle" aria-label="Toggle Sidebar">☰</button>
+          <div class="page-title" id="page-title">Dashboard</div>
+        </div>
+        <div class="topbar-right">
+          <div class="notification-bell" id="notification-bell" title="Notifications">
+            🔔<span class="notif-count" id="notif-count">4</span>
+          </div>
+          <div class="topbar-time" id="live-time"></div>
+          <button class="btn btn-sm" id="refresh-btn" title="Refresh Data">🔄 Refresh</button>
+        </div>
+      </header>
+
+      <!-- NOTIFICATION DRAWER -->
+      <div class="notif-drawer" id="notif-drawer" style="display:none;">
+        <div class="notif-drawer-header">
+          <span>Notifications</span>
+          <button id="notif-mark-all" class="btn btn-sm">Mark all read</button>
+        </div>
+        <div id="notif-list"></div>
+      </div>
+
+      <!-- ===== DASHBOARD ===== -->
+      <section class="view active" id="view-dashboard">
+        <div class="kpi-grid">
+          <div class="kpi-card" onclick="navigateTo('cases')">
+            <div class="kpi-icon high">🔴</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-high">7</div>
+              <div class="kpi-label">High Priority</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('cases')">
+            <div class="kpi-icon sla">⚠️</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-sla">1</div>
+              <div class="kpi-label">SLA Breaches</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('payments')">
+            <div class="kpi-icon payment">💚</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-payment">3</div>
+              <div class="kpi-label">Payments Detected</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('approvals')">
+            <div class="kpi-icon pending">⏳</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-pending">3</div>
+              <div class="kpi-label">Awaiting Approval</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('taxi')">
+            <div class="kpi-icon arrival">🏥</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-arrivals">2</div>
+              <div class="kpi-label">Upcoming Arrivals</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('followups')">
+            <div class="kpi-icon followup">📬</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-followups">2</div>
+              <div class="kpi-label">Follow-ups Due</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('occupancy')">
+            <div class="kpi-icon active-patient">🧘</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-active">1</div>
+              <div class="kpi-label">Active Patients</div>
+            </div>
+          </div>
+          <div class="kpi-card" onclick="navigateTo('cases')">
+            <div class="kpi-icon medium">🟡</div>
+            <div class="kpi-body">
+              <div class="kpi-number" id="kpi-medium">3</div>
+              <div class="kpi-label">Medium Priority</div>
+            </div>
+          </div>
+        </div>
+        <div class="dashboard-grid">
+          <div class="card feed-card">
+            <div class="card-header">
+              <h3>Live Inquiry Feed</h3>
+              <span class="pulse-badge">● LIVE</span>
+            </div>
+            <div class="feed-list" id="live-feed"></div>
+          </div>
+          <div class="card pipeline-card">
+            <div class="card-header"><h3>Pipeline Status</h3></div>
+            <div class="pipeline-stages" id="pipeline-stages"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== CASES ===== -->
+      <section class="view" id="view-cases">
+        <div class="view-header">
+          <h2>Case Management</h2>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="new-case-btn">+ New Case</button>
+            <button class="btn btn-sm" id="export-cases-btn">⬇ Export CSV</button>
+          </div>
+        </div>
+        <div class="filters">
+          <select class="filter-select" id="filter-status">
+            <option value="">All Statuses</option>
+            <option value="new_inquiry">New Inquiry</option>
+            <option value="awaiting_information">Awaiting Info</option>
+            <option value="qualified_inquiry">Qualified</option>
+            <option value="consultation_scheduled">Consultation Scheduled</option>
+            <option value="consultation_completed">Consultation Done</option>
+            <option value="awaiting_payment">Awaiting Payment</option>
+            <option value="payment_received">Payment Received</option>
+            <option value="booking_confirmed">Booking Confirmed</option>
+            <option value="awaiting_travel_details">Awaiting Travel</option>
+            <option value="taxi_required">Taxi Required</option>
+            <option value="taxi_booked">Taxi Booked</option>
+            <option value="patient_arrived">Patient Arrived</option>
+            <option value="orientation_pending">Orientation Pending</option>
+            <option value="treatment_stay">Treatment Stay</option>
+            <option value="discharged">Discharged</option>
+            <option value="post_discharge_followup">Post-Discharge Follow-up</option>
+            <option value="closed">Closed</option>
+          </select>
+          <select class="filter-select" id="filter-priority">
+            <option value="">All Priorities</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </select>
+          <select class="filter-select" id="filter-channel">
+            <option value="">All Channels</option>
+            <option value="EMAIL">Email</option>
+            <option value="WHATSAPP">WhatsApp</option>
+            <option value="VOICE_CALL">Phone Call</option>
+            <option value="WEBSITE_FORM">Website Form</option>
+            <option value="WALK_IN">Walk-In</option>
+            <option value="SOCIAL_MEDIA">Social Media</option>
+            <option value="REFERRAL">Referral</option>
+          </select>
+          <input class="search-input" type="text" id="case-search" placeholder="Search patients, condition, country..." />
+        </div>
+        <div id="cases-table-container"></div>
+      </section>
+
+      <!-- ===== APPROVALS ===== -->
+      <section class="view" id="view-approvals">
+        <div class="view-header">
+          <h2>AI Draft Approvals</h2>
+          <p class="view-subtitle">Review and approve AI-generated responses before they are sent to patients. No message is ever sent automatically.</p>
+        </div>
+        <div id="approvals-list"></div>
+      </section>
+
+      <!-- ===== PAYMENTS ===== -->
+      <section class="view" id="view-payments">
+        <div class="view-header">
+          <h2>Payment Monitoring</h2>
+          <p class="view-subtitle">Payments detected by AI (Bank Transfer, Wire, PayPal). Verify before confirming booking.</p>
+        </div>
+        <div id="payments-list"></div>
+      </section>
+
+      <!-- ===== PATIENT JOURNEY ===== -->
+      <section class="view" id="view-journey">
+        <div class="view-header">
+          <h2>Patient Journey Tracker</h2>
+          <p class="view-subtitle">12-stage digital journey from Inquiry to Post-Discharge Follow-up.</p>
+        </div>
+        <div id="journey-content"></div>
+      </section>
+
+      <!-- ===== CONSULTATIONS ===== -->
+      <section class="view" id="view-consultations">
+        <div class="view-header">
+          <h2>Consultation Management</h2>
+          <p class="view-subtitle">Schedule and track Zoom, WhatsApp, and onsite consultations with Vaidyas.</p>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="new-consult-btn">+ Schedule Consultation</button>
+          </div>
+        </div>
+        <div id="consultations-content"></div>
+      </section>
+
+      <!-- ===== TAXI ===== -->
+      <section class="view" id="view-taxi">
+        <div class="view-header">
+          <h2>Taxi Coordination</h2>
+          <p class="view-subtitle">Manage airport pickups, assign drivers, dispatch, and confirm patient arrivals.</p>
+        </div>
+        <div id="taxi-content"></div>
+      </section>
+
+      <!-- ===== OCCUPANCY & REVENUE ===== -->
+      <section class="view" id="view-occupancy">
+        <div class="view-header">
+          <h2>Occupancy &amp; Revenue</h2>
+          <p class="view-subtitle">Daily occupancy income chart. Monthly and annual reports. Replaces the Excel tracker.</p>
+          <div class="header-actions">
+            <button class="btn btn-sm" id="export-occupancy-btn">⬇ Export Report</button>
+          </div>
+        </div>
+        <div id="occupancy-summary" class="occ-summary-row"></div>
+        <div id="occupancy-content"></div>
+      </section>
+
+      <!-- ===== FOLLOW-UPS ===== -->
+      <section class="view" id="view-followups">
+        <div class="view-header">
+          <h2>Post-Discharge Follow-ups</h2>
+          <p class="view-subtitle">Welfare checks, annual treatment reminders, and medicine or consultation requests.</p>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="new-followup-btn">+ New Follow-up</button>
+          </div>
+        </div>
+        <div id="followups-content"></div>
+      </section>
+
+      <!-- ===== ANALYTICS ===== -->
+      <section class="view" id="view-insights">
+        <div class="view-header">
+          <h2>Operational Analytics</h2>
+        </div>
+        <div id="insights-content"></div>
+      </section>
+
+      <!-- ===== KNOWLEDGE BASE ===== -->
+      <section class="view" id="view-knowledge">
+        <div class="view-header">
+          <h2>Knowledge Base</h2>
+          <p class="view-subtitle">Verified hospital information the AI consults when generating responses.</p>
+        </div>
+        <div id="knowledge-content"></div>
+      </section>
+
+      <!-- ===== TEMPLATES ===== -->
+      <section class="view" id="view-templates">
+        <div class="view-header">
+          <h2>Response Templates</h2>
+          <p class="view-subtitle">Manage email and message templates used by the AI and staff.</p>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="new-template-btn">+ New Template</button>
+          </div>
+        </div>
+        <div id="templates-content"></div>
+      </section>
+
+      <!-- ===== AUTOMATIONS ===== -->
+      <section class="view" id="view-automations">
+        <div class="view-header">
+          <h2>Automations</h2>
+          <p class="view-subtitle">Rule-based automations for SLA alerts, follow-ups, team notifications, and more.</p>
+        </div>
+        <div id="automations-content"></div>
+      </section>
+
+      <!-- ===== STAFF MANAGEMENT ===== -->
+      <section class="view" id="view-staff">
+        <div class="view-header">
+          <h2>Staff Management</h2>
+          <p class="view-subtitle">Manage admissions team, medical staff, accounts, and reception users.</p>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="new-staff-btn">+ Add Staff</button>
+          </div>
+        </div>
+        <div id="staff-content"></div>
+      </section>
+
+      <!-- ===== INTEGRATIONS ===== -->
+      <section class="view" id="view-integrations">
+        <div class="view-header">
+          <h2>Integrations</h2>
+          <p class="view-subtitle">Configure email, WhatsApp, AI, Checkfront, payment gateways, and phone systems.</p>
+        </div>
+        <div id="integrations-content"></div>
+      </section>
+
+      <!-- ===== AUDIT LOG ===== -->
+      <section class="view" id="view-audit">
+        <div class="view-header">
+          <h2>Audit Log</h2>
+          <p class="view-subtitle">Complete governance trail of all system actions, staff approvals, and automated events.</p>
+          <div class="header-actions">
+            <button class="btn btn-sm" id="export-audit-btn">⬇ Export Log</button>
+          </div>
+        </div>
+        <div class="filters" style="margin-top:12px">
+          <select class="filter-select" id="audit-filter-type">
+            <option value="">All Actions</option>
+            <option value="status_change">Status Changes</option>
+            <option value="draft_approved">Draft Approvals</option>
+            <option value="draft_rejected">Draft Rejections</option>
+            <option value="payment_detected">Payment Detection</option>
+            <option value="payment_verified">Payment Verification</option>
+            <option value="taxi_requested">Taxi Requests</option>
+            <option value="taxi_dispatched">Taxi Dispatches</option>
+            <option value="message_processed">Message Processing</option>
+            <option value="arrival_confirmed">Arrivals</option>
+            <option value="consultation_scheduled">Consultations</option>
+            <option value="discharge">Discharges</option>
+            <option value="followup_sent">Follow-ups</option>
+            <option value="sla_breach">SLA Breaches</option>
+          </select>
+        </div>
+        <div id="audit-content"></div>
+      </section>
+
+      <!-- ===== SYSTEM SETTINGS ===== -->
+      <section class="view" id="view-settings">
+        <div class="view-header">
+          <h2>System Settings</h2>
+          <p class="view-subtitle">Configure SLA rules, follow-up timing, currency, and system behaviour.</p>
+        </div>
+        <div id="settings-content"></div>
+      </section>
+
+    </main>
+
+    <!-- ===== CASE DETAIL MODAL ===== -->
+    <div class="modal-overlay" id="case-modal" style="display:none">
+      <div class="modal">
+        <button class="modal-close" id="modal-close">✕</button>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- ===== NEW CASE MODAL ===== -->
+    <div class="modal-overlay" id="new-case-modal" style="display:none">
+      <div class="modal">
+        <button class="modal-close" id="new-case-modal-close">✕</button>
+        <h3 style="margin-bottom:16px;font-family:var(--font-serif)">New Patient Case</h3>
+        <div id="new-case-form"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

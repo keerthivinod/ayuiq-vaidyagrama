@@ -1,0 +1,91 @@
+# ─────────────────────────────────────────────────────────────
+# AyuIQ — GCP Cloud Build Pipeline
+#
+# Triggered on push to 'main' branch.
+# Steps:
+#   1. Run tests
+#   2. Build Docker image
+#   3. Push image to Artifact Registry
+#   4. Deploy to Cloud Run
+#
+# Substitution variables (set in Cloud Build trigger):
+#   _REGION        — GCP region        (e.g. us-central1)
+#   _PROJECT_ID    — GCP project ID    (e.g. vaidyagrama-booking-agent)
+#   _SERVICE_NAME  — Cloud Run service (e.g. ayuiq-admissions)
+#   _REPO_NAME     — AR repository     (e.g. ayuiq-repo)
+# ─────────────────────────────────────────────────────────────
+
+substitutions:
+  _REGION:       us-central1
+  _PROJECT_ID:   vaidyagrama-booking-agent
+  _SERVICE_NAME: ayuiq-admissions
+  _REPO_NAME:    ayuiq-repo
+
+steps:
+
+# ── Step 1: Install dependencies & run tests ──────────────────
+- name: 'node:20-alpine'
+  id: test
+  entrypoint: sh
+  args:
+    - -c
+    - |
+      npm ci && npm test
+  env:
+    - 'NODE_ENV=test'
+
+# ── Step 2: Build Docker image ────────────────────────────────
+- name: 'gcr.io/cloud-builders/docker'
+  id: build
+  args:
+    - build
+    - -t
+    - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA'
+    - -t
+    - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:latest'
+    - -f
+    - Dockerfile
+    - .
+  waitFor: [test]
+
+# ── Step 3: Push image to Artifact Registry ───────────────────
+- name: 'gcr.io/cloud-builders/docker'
+  id: push
+  args:
+    - push
+    - --all-tags
+    - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}'
+  waitFor: [build]
+
+# ── Step 4: Deploy to Cloud Run ───────────────────────────────
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  id: deploy
+  entrypoint: gcloud
+  args:
+    - run
+    - deploy
+    - '${_SERVICE_NAME}'
+    - --image=${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA
+    - --region=${_REGION}
+    - --platform=managed
+    - --allow-unauthenticated
+    - --port=8080
+    - --memory=1Gi
+    - --cpu=1
+    - --min-instances=1
+    - --max-instances=10
+    - --concurrency=80
+    - --timeout=300
+    - --set-env-vars=NODE_ENV=production
+    - --update-secrets=DATABASE_URL=ayuiq-db-url:latest,JWT_SECRET=ayuiq-jwt-secret:latest,OPENAI_API_KEY=ayuiq-openai-key:latest
+  waitFor: [push]
+
+images:
+  - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:$SHORT_SHA'
+  - '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO_NAME}/${_SERVICE_NAME}:latest'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: '1200s'

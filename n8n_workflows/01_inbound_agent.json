@@ -1,0 +1,148 @@
+{
+  "name": "01 — AyuIQ Inbound Agent (WhatsApp / Email)",
+  "description": "Receives inbound messages, runs AI analysis, saves draft reply to database for staff approval.",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound-message",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook (Incoming Message)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [0, 200],
+      "notesInFlow": true,
+      "notes": "Receives messages from WhatsApp, Email, Website. Payload: { case_id, patient_phone_or_email, channel, message }"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "options": {
+          "systemMessage": "You are the AyuIQ Admissions Intelligence Agent. Use the tools and knowledge available to assist the patient. Always maintain a compassionate, professional tone. IMPORTANT: You are generating a DRAFT response for staff to review. Never send directly. Acknowledge the patient personally, address their specific concern, and suggest a clear next step."
+        }
+      },
+      "id": "2",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [350, 200],
+      "notesInFlow": true,
+      "notes": "Generates personalised draft reply using patient memory and knowledge base."
+    },
+    {
+      "parameters": {
+        "model": "={{ $env.OPENAI_MODEL || 'gpt-4o' }}"
+      },
+      "id": "3",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [350, 420],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI — {{ $env.HOSPITAL_NAME }}"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableName": "messages",
+        "sessionId": "={{ $('Webhook (Incoming Message)').item.json.body.patient_phone_or_email }}",
+        "sessionIdType": "customKey",
+        "contextWindowLength": 20
+      },
+      "id": "4",
+      "name": "Postgres Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1,
+      "position": [550, 440],
+      "notesInFlow": true,
+      "notes": "Persistent memory keyed by patient phone/email. Patient never repeats themselves across sessions."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO draft_replies (case_id, ai_generated_content, status) VALUES ('{{ $('Webhook (Incoming Message)').item.json.body.case_id }}', '{{ $json.output.replace(/'/g, \"''\") }}', 'PENDING') RETURNING id;",
+        "options": {}
+      },
+      "id": "5",
+      "name": "Save Draft to Database",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [700, 200],
+      "notesInFlow": true,
+      "notes": "FIXED: Uses ai_generated_content column (matching schema). Escapes single quotes."
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.APP_URL }}/api/v1/admin/notifications",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-API-Key", "value": "={{ $env.WEBHOOK_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "type", "value": "draft_ready" },
+            { "name": "case_id", "value": "={{ $('Webhook (Incoming Message)').item.json.body.case_id }}" },
+            { "name": "draft_id", "value": "={{ $json[0].id }}" }
+          ]
+        }
+      },
+      "id": "6",
+      "name": "Notify Staff — Draft Ready",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [950, 200],
+      "notesInFlow": true,
+      "notes": "Pushes notification to staff dashboard that a new draft is awaiting review."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, draft_saved: true } }}"
+      },
+      "id": "7",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [950, 350]
+    }
+  ],
+  "connections": {
+    "Webhook (Incoming Message)": {
+      "main": [[{ "node": "AI Agent", "type": "main", "index": 0 }]]
+    },
+    "AI Agent": {
+      "main": [[{ "node": "Save Draft to Database", "type": "main", "index": 0 }]]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{ "node": "AI Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [[{ "node": "AI Agent", "type": "ai_memory", "index": 0 }]]
+    },
+    "Save Draft to Database": {
+      "main": [
+        [{ "node": "Notify Staff — Draft Ready", "type": "main", "index": 0 }],
+        [{ "node": "Respond 200", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "_ayuiq_notes": "Set active: true after configuring OpenAI credentials and Postgres connection in n8n."
+}
