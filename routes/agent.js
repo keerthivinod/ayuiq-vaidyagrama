@@ -385,7 +385,7 @@ module.exports = function (db) {
       const patientProfile = known
         ? {
             patient_name: known.name,
-            health_condition: known.condition,
+            health_condition: known.health_condition,
             country: known.country,
             arrival_date: known.arrival_request_date,
           }
@@ -592,7 +592,7 @@ function operationalSnapshot() {
       revenue_to_date_inr: Math.round(store.revenueToDate()),
     },
     cases: store.list('CASES').map((c) => ({
-      id: c.id, name: c.name, country: c.country, condition: c.condition,
+      id: c.id, name: c.name, country: c.country, condition: c.health_condition,
       status: c.status, priority: c.priority, channel: c.channel,
       sla_breached: c.sla_breached, replied: !!c.first_response_at,
       arrival: c.arrival_request_date, nights: c.stay_nights, room: c.room_number,

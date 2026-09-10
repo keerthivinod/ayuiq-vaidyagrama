@@ -306,6 +306,10 @@ export const endpoints = {
   caseDetail:    (id: string) => api.get<Record<string, unknown>>(`/cases/${id}`),
   drafts:        () => api.get<DraftReply[]>('/drafts'),
 
+  /** Files a case entered by hand (phone, walk-in, referral). */
+  createCase:    (body: Record<string, string>) =>
+    api.post<{ success: boolean; id: string }>('/cases', body),
+
   /**
    * Approves a draft AND delivers it. The endpoint reports `delivered`
    * separately from `success`, because approval used to update the record

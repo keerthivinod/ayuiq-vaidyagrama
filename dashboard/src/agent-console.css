@@ -8,8 +8,8 @@
    ============================================================ */
 
 .nav-badge.live {
-  background: #1a7f37;
-  color: #fff;
+  background: var(--accent-green);
+  color: var(--on-accent);
   letter-spacing: 0.04em;
   font-size: 9px;
 }
@@ -86,7 +86,7 @@
 }
 
 .agent-scenario:hover {
-  border-color: #1f6feb;
+  border-color: var(--accent-blue);
 }
 
 /* Messages the agent must refuse. Marking them makes the point of the
@@ -94,13 +94,13 @@
 .agent-scenario.risky {
   border-color: rgba(218, 54, 51, 0.45);
   background: rgba(218, 54, 51, 0.12);
-  color: #ff9492;
+  color: var(--accent-red-bright);
 }
 
 .agent-scenario.selected {
-  background: #1f6feb;
-  border-color: #1f6feb;
-  color: #fff;
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: var(--on-accent);
 }
 
 .agent-form {
@@ -168,7 +168,7 @@
   width: 26px;
   height: 26px;
   border: 3px solid var(--border);
-  border-top-color: #1f6feb;
+  border-top-color: var(--accent-blue);
   border-radius: 50%;
   animation: agent-spin 0.8s linear infinite;
 }
@@ -251,7 +251,7 @@
 .agent-chip.blocked {
   background: rgba(218, 54, 51, 0.16);
   border-color: rgba(218, 54, 51, 0.5);
-  color: #ff9492;
+  color: var(--accent-red-bright);
   font-weight: 600;
 }
 
@@ -279,7 +279,7 @@
 /* ── The draft ────────────────────────────────────────────── */
 
 .agent-draft-panel {
-  border-left: 3px solid #1f6feb;
+  border-left: 3px solid var(--accent-blue);
 }
 
 .agent-draft {
@@ -358,7 +358,7 @@
 
 .agent-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #1f6feb, #8957e5);
+  background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple));
 }
 
 .agent-bar-value {
@@ -386,7 +386,7 @@
   border-radius: 8px;
   font-size: 12.5px;
   line-height: 1.55;
-  color: #e3b341;
+  color: var(--accent-gold-bright);
 }
 
 .agent-emergency,
@@ -398,13 +398,13 @@
   margin-bottom: 16px;
   background: rgba(218, 54, 51, 0.14);
   border: 1px solid rgba(218, 54, 51, 0.45);
-  color: #ff9492;
+  color: var(--accent-red-bright);
 }
 
 .agent-warning {
   background: rgba(210, 153, 34, 0.12);
   border-color: rgba(210, 153, 34, 0.4);
-  color: #e3b341;
+  color: var(--accent-gold-bright);
 }
 
 /* ── Timing ───────────────────────────────────────────────── */
@@ -490,7 +490,7 @@
 /* Clinical urgency outranks lead quality, and has to look like it. */
 .badge-critical {
   background: rgba(218, 54, 51, 0.2);
-  color: #ff9492;
+  color: var(--accent-red-bright);
   border: 1px solid rgba(218, 54, 51, 0.55);
   font-weight: 700;
 }

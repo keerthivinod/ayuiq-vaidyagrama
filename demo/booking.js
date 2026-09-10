@@ -154,7 +154,7 @@ function createBooking(body, reference) {
     age: null,
     email: body.guest_email || null,
     phone: body.guest_phone || null,
-    condition: 'Room request via website — not yet clinically screened',
+    health_condition: 'Room request via website — not yet clinically screened',
     status: 'new_inquiry',
     priority: 'HIGH',
     persona: 'SERIOUS ADMISSION',

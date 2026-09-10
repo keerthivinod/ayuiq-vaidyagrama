@@ -7,6 +7,10 @@
     <meta name="description" content="Enterprise hospital admissions & patient journey management for Vaidyagrama Ayurveda Healing Village." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+    <!-- Resolves the stored theme before first paint. Must stay BEFORE the
+         stylesheet and must not become an inline script: the console runs
+         under script-src 'self'. -->
+    <script src="/theme-init.js"></script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -124,6 +128,14 @@
             🔔<span class="notif-count" id="notif-count" style="display:none">0</span>
           </div>
           <div class="topbar-time" id="live-time"></div>
+          <div class="theme-switch" role="group" aria-label="Colour theme">
+            <button type="button" class="theme-opt" data-theme-choice="light"
+                    title="Light" aria-label="Light theme" aria-pressed="false">☀</button>
+            <button type="button" class="theme-opt" data-theme-choice="system"
+                    title="Match system" aria-label="Match system theme" aria-pressed="false">◐</button>
+            <button type="button" class="theme-opt" data-theme-choice="dark"
+                    title="Dark" aria-label="Dark theme" aria-pressed="false">☾</button>
+          </div>
           <button class="btn btn-sm" id="refresh-btn" title="Refresh Data">🔄 Refresh</button>
           <!-- Signed-in user and sign-out control. The console had no
                sign-in of any kind: it rendered the full staff interface,

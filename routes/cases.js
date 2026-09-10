@@ -16,7 +16,26 @@ module.exports = function (db) {
   router.get('/', authenticate, authorise('cases:read'), auditPatientAccess('case_list'), async (req, res) => {
     const { status, priority, channel, search, limit = 50, offset = 0 } = req.query;
 
-    if (!db) return res.json(require('../mock_data').CASES);
+    // Demo mode applies the same filters the SQL path does. It used to
+    // ignore every query parameter and return the whole list, so the
+    // status, priority and channel dropdowns and the search box all
+    // appeared to work and changed nothing.
+    if (!db) {
+      const needle = search ? String(search).toLowerCase() : null;
+      const rows = require('../mock_data').CASES.filter((c) => {
+        if (status && c.status !== status) return false;
+        if (priority && c.priority !== priority) return false;
+        if (channel && c.channel !== channel) return false;
+        if (needle) {
+          const haystack = [c.name, c.health_condition, c.country, c.email]
+            .filter(Boolean).join(' ').toLowerCase();
+          if (!haystack.includes(needle)) return false;
+        }
+        return true;
+      });
+      const from = parseInt(offset, 10) || 0;
+      return res.json(rows.slice(from, from + (parseInt(limit, 10) || 50)));
+    }
 
     const params = [];
     let idx = 1;
@@ -110,7 +129,14 @@ module.exports = function (db) {
       emergency_contact_name, emergency_contact_phone,
     } = req.body;
 
-    if (!db) return res.json({ success: true, id: 'mock-id' });
+    // Demo mode files the case for real. Returning a fabricated id here
+    // meant the case never reached the queue it was added to.
+    if (!db) {
+      const result = require('../demo/handlers').createCase(req.body, {
+        actor: (req.user && req.user.email) || 'Demo User',
+      });
+      return res.status(result.status).json(result.body);
+    }
 
     try {
       const patient = await db.query(

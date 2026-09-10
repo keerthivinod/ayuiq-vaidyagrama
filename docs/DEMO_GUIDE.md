@@ -21,6 +21,13 @@ npm run demo
 `npm run demo:reset` (or restarting) restores the starting data. Useful
 between two run-throughs.
 
+**Light or dark.** The console opens dark, as it always has. The switch in
+the top bar (☀ ◐ ☾) offers Light, Match system, or Dark; the choice is
+remembered per browser and applies before the page paints, so there is no
+flash when you reload. If the demo room is bright, set it to Light before
+you start — it is a full palette, not an inversion.
+
+
 **Check before you present:** the console loads, and the Agent Console
 returns a result. Every AI feature makes a live model call, so the laptop
 needs internet and a working `OPENROUTER_API_KEY`.
@@ -155,6 +162,7 @@ work. See `docs/PRODUCTION_READINESS.md`.
 | Data looks wrong after experimenting | `npm run demo:reset`, or restart. |
 | Port 3000 in use | `PORT=3100 npm run demo` |
 | Console is blank after a code change | `npm run build:dashboard` |
+| Console opened in the wrong theme | Top-bar switch: ☀ light · ◐ system · ☾ dark |
 
 If the AI is unreachable mid-demo, the rest of the system still works:
 cases, approvals, bookings, occupancy and the audit trail are all local.

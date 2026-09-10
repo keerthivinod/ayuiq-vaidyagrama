@@ -12,6 +12,7 @@ import {
 import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
 import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
 import { renderAgentConsole } from './agent-console';
+import { initThemeControl } from './theme';
 
 // ============================================================
 // LIVE DATA
@@ -104,7 +105,18 @@ export function navigateTo(view: string) {
   document.getElementById(`nav-${view}`)?.classList.add('active');
   const titleEl = document.getElementById('page-title');
   if (titleEl) titleEl.textContent = VIEW_TITLES[view] || view;
-  // Render the target view
+  renderView(view);
+  markUnconnected(view);
+}
+
+/**
+ * Renders one view. Single source of truth for the view-to-renderer map.
+ *
+ * There were two copies of this map, and they had already drifted: the
+ * one used after a write and by the Refresh path was missing the agent
+ * console, so refreshing while it was open silently rendered nothing.
+ */
+function renderView(view: string): void {
   const renders: Record<string, () => void> = {
     agent: () => { void renderAgentConsole(); },
     dashboard: renderDashboard, cases: () => renderCases(), approvals: renderApprovals,
@@ -115,7 +127,11 @@ export function navigateTo(view: string) {
     audit: () => renderAuditLog(), settings: renderSettings,
   };
   renders[view]?.();
-  markUnconnected(view);
+}
+
+/** The view currently on screen. */
+function activeView(): string {
+  return document.querySelector<HTMLElement>('.nav-item.active')?.dataset.view ?? 'dashboard';
 }
 
 document.querySelectorAll<HTMLElement>('.nav-item').forEach(item => {
@@ -123,6 +139,35 @@ document.querySelectorAll<HTMLElement>('.nav-item').forEach(item => {
 });
 document.getElementById('menu-toggle')?.addEventListener('click', () => {
   document.getElementById('sidebar')?.classList.toggle('open');
+});
+
+/**
+ * Topbar Refresh.
+ *
+ * This control had no handler at all: it rendered in the topbar, accepted
+ * clicks, and did nothing. Anyone who suspected the screen was stale had
+ * no way to find out, short of reloading the page.
+ */
+document.getElementById('refresh-btn')?.addEventListener('click', async (event) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  const label = button.textContent;
+
+  button.disabled = true;
+  button.textContent = 'Refreshing...';
+  try {
+    const [failures] = await Promise.all([hydrate(), loadNotifications()]);
+    renderView(activeView());
+    if (failures.length) {
+      toast(`Could not refresh: ${failures.join(', ')}.`, 'error');
+    } else {
+      toast('Refreshed');
+    }
+  } catch (err) {
+    toast(`Refresh failed: ${describeError(err)}`, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
 });
 
 // ============================================================
@@ -155,6 +200,19 @@ function exportCSV(data: Record<string, unknown>[], filename: string) {
 }
 
 function channelIcon(ch: string) { return { EMAIL:'📧', WHATSAPP:'💬', VOICE_CALL:'📞', WEBSITE_FORM:'🌐', WALK_IN:'🚶', SOCIAL_MEDIA:'📱', REFERRAL:'🤝' }[ch] || '📧'; }
+
+// The channel is stored as the database enum (WHATSAPP, VOICE_CALL...).
+// Showing that raw put "WEBSITE_FORM" in front of patients' names.
+const CHANNEL_LABELS: Record<string, string> = {
+  EMAIL: 'Email', WHATSAPP: 'WhatsApp', VOICE_CALL: 'Phone call',
+  WEBSITE_FORM: 'Website form', WALK_IN: 'Walk-in',
+  SOCIAL_MEDIA: 'Social media', REFERRAL: 'Referral',
+  INSTAGRAM: 'Instagram', SMS: 'SMS',
+};
+function channelLabel(ch?: string): string {
+  if (!ch) return '';
+  return CHANNEL_LABELS[ch] ?? ch.replace(/_/g, ' ').toLowerCase();
+}
 function priorityBadge(p: string) { return `<span class="badge badge-${p.toLowerCase()}">${p}</span>`; }
 function statusPill(s: string) { return `<span class="status-pill ${s}">${s.replace(/_/g,' ')}</span>`; }
 
@@ -270,7 +328,7 @@ async function renderDashboard() {
         <div class="feed-avatar" style="background:${avatarColour(c.id)}">${escapeHtml(initials(c.name))}</div>
         <div class="feed-body">
           <div class="feed-name">${escapeHtml(c.name)}${c.sla_breached ? ' <span class="sla-tag">SLA</span>' : ''}<span class="feed-country">${escapeHtml(c.country || '')}</span></div>
-          <div class="feed-preview">${escapeHtml(c.health_condition || 'No condition recorded')} · ${escapeHtml(c.channel || '')}</div>
+          <div class="feed-preview">${escapeHtml(c.health_condition || 'No condition recorded')} · ${escapeHtml(channelLabel(c.channel))}</div>
         </div>
         <div class="feed-meta">
           <span class="feed-time">${timeAgo(c.updated_at)}</span>
@@ -285,7 +343,7 @@ async function renderDashboard() {
     for (const c of live.cases) counts.set(c.status, (counts.get(c.status) || 0) + 1);
 
     stages.innerHTML = INSIGHTS_DATA.conversionStages.map(stage => {
-      const count = counts.get(stage.label.toLowerCase().replace(/ /g, '_')) ?? 0;
+      const count = counts.get(stage.status) ?? 0;
       return `
         <div class="pipeline-stage">
           <div class="stage-dot" style="background:${stage.color}"></div>
@@ -342,7 +400,7 @@ async function renderCases(filterStatus = '', filterPriority = '', filterChannel
             </td>
             <td>${escapeHtml(c.country || '')}<br><span style="color:var(--text-muted);font-size:11px">${escapeHtml(c.city || '')}</span></td>
             <td>${escapeHtml(c.health_condition || '')}</td>
-            <td>${channelIcon(c.channel || '')} ${escapeHtml(c.channel || '')}</td>
+            <td>${channelIcon(c.channel || '')} ${escapeHtml(channelLabel(c.channel))}</td>
             <td>${priorityBadge(c.priority || 'MEDIUM')}</td>
             <td>${statusPill(c.status)}</td>
             <td style="color:var(--text-muted)">${timeAgo(c.updated_at)}</td>
@@ -421,7 +479,7 @@ async function renderApprovals() {
             ${d.country ? `· ${escapeHtml(d.country)}` : ''}
           </div>
           <div class="approval-meta">
-            ${escapeHtml(d.health_condition || 'No condition recorded')} · via ${escapeHtml(d.channel || 'unknown channel')} · generated ${timeAgo(d.created_at)}
+            ${escapeHtml(d.health_condition || 'No condition recorded')} · via ${escapeHtml(channelLabel(d.channel) || 'unknown channel')} · generated ${timeAgo(d.created_at)}
           </div>
         </div>
         <div class="ai-tags">${tierTag}${confidenceTag}</div>
@@ -1064,7 +1122,7 @@ function renderSettings() {
         <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value">${statusPill(c.status)}</div></div>
         <div class="detail-item"><div class="detail-label">Persona</div><div class="detail-value">${c.persona}</div></div>
         <div class="detail-item"><div class="detail-label">Condition</div><div class="detail-value">${c.condition}</div></div>
-        <div class="detail-item"><div class="detail-label">Channel</div><div class="detail-value">${channelIcon(c.channel)} ${c.channel}</div></div>
+        <div class="detail-item"><div class="detail-label">Channel</div><div class="detail-value">${channelIcon(c.channel)} ${escapeHtml(channelLabel(c.channel))}</div></div>
         <div class="detail-item"><div class="detail-label">Referral</div><div class="detail-value">${(c.referral_source||'').replace(/_/g,' ')}</div></div>
         <div class="detail-item"><div class="detail-label">Gender</div><div class="detail-value">${c.gender||'—'}</div></div>
         ${c.room_number ? `<div class="detail-item"><div class="detail-label">Room</div><div class="detail-value">${c.room_number}</div></div>` : ''}
@@ -1128,6 +1186,100 @@ function renderSettings() {
 document.getElementById('modal-close')?.addEventListener('click', () => { document.getElementById('case-modal')!.style.display = 'none'; });
 document.getElementById('case-modal')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) (e.currentTarget as HTMLElement).style.display = 'none'; });
 
+// ── New case ────────────────────────────────────────────────
+//
+// The "+ New Case" button and its modal's close button both had no
+// handler, and #new-case-form was never populated: the modal could not be
+// opened, and could not have been closed if it had been. Cases arriving
+// by phone or walk-in had no way into the system at all.
+
+const NEW_CASE_FIELDS: Array<{ name: string; label: string; type?: string; options?: string[]; required?: boolean }> = [
+  { name: 'name', label: 'Patient name', required: true },
+  { name: 'country', label: 'Country' },
+  { name: 'email', label: 'Email', type: 'email' },
+  { name: 'phone', label: 'Phone', type: 'tel' },
+  { name: 'age', label: 'Age', type: 'number' },
+  { name: 'gender', label: 'Gender', options: ['', 'Female', 'Male', 'Other'] },
+  { name: 'health_condition', label: 'Presenting condition' },
+  { name: 'channel', label: 'Channel', options: ['EMAIL', 'WHATSAPP', 'VOICE_CALL', 'WALK_IN', 'REFERRAL', 'SOCIAL_MEDIA'] },
+  { name: 'priority', label: 'Priority', options: ['MEDIUM', 'HIGH', 'CRITICAL', 'LOW'] },
+];
+
+function newCaseModal(): HTMLElement | null {
+  return document.getElementById('new-case-modal');
+}
+
+function closeNewCase(): void {
+  const modal = newCaseModal();
+  if (modal) modal.style.display = 'none';
+}
+
+function openNewCase(): void {
+  const form = document.getElementById('new-case-form');
+  const modal = newCaseModal();
+  if (!form || !modal) return;
+
+  form.innerHTML = `
+    <div class="form-grid">
+      ${NEW_CASE_FIELDS.map(f => `
+        <label class="form-field">
+          <span>${escapeHtml(f.label)}${f.required ? ' *' : ''}</span>
+          ${f.options
+            ? `<select class="filter-select" name="${f.name}">
+                 ${f.options.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o || '—')}</option>`).join('')}
+               </select>`
+            : `<input class="search-input" type="${f.type || 'text'}" name="${f.name}" />`}
+        </label>`).join('')}
+    </div>
+    <p class="form-note">
+      Filed as a new inquiry. A physician still screens the patient before
+      any room is committed — this records the enquiry, it does not admit
+      anyone.
+    </p>
+    <div class="form-actions">
+      <button type="button" class="btn btn-sm" id="new-case-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" id="new-case-save">Create case</button>
+    </div>`;
+
+  modal.style.display = 'flex';
+  form.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+
+  document.getElementById('new-case-cancel')?.addEventListener('click', closeNewCase);
+  document.getElementById('new-case-save')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const payload: Record<string, string> = {};
+    form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[name]').forEach(el => {
+      if (el.value.trim()) payload[el.name] = el.value.trim();
+    });
+
+    if (!payload.name) {
+      toast('A patient name is required.', 'warning');
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      await endpoints.createCase(payload);
+      closeNewCase();
+      await refreshAndRender('cases');
+      renderDashboard();
+      toast(`Case opened for ${payload.name}`);
+    } catch (err) {
+      // Left open with the entered values intact: retyping a patient's
+      // details because a save failed is how details get transcribed wrong.
+      toast(`Could not create the case: ${describeError(err)}`, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+document.getElementById('new-case-btn')?.addEventListener('click', openNewCase);
+document.getElementById('new-case-modal-close')?.addEventListener('click', closeNewCase);
+document.getElementById('new-case-modal')?.addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeNewCase();
+});
+
 // Make navigateTo available globally for onclick handlers
 (window as any).navigateTo = navigateTo;
 (window as any).renderDashboard = renderDashboard;
@@ -1175,15 +1327,7 @@ function markUnconnected(view: string) {
  */
 async function refreshAndRender(view: string) {
   await hydrate();
-  const renders: Record<string, () => void> = {
-    dashboard: renderDashboard, cases: () => renderCases(), payments: renderPayments,
-    journey: renderJourney, consultations: renderConsultations, taxi: renderTaxi,
-    occupancy: renderOccupancy, followups: renderFollowups, insights: renderInsights,
-    knowledge: renderKnowledge, templates: renderTemplates, automations: renderAutomations,
-    staff: renderStaff, integrations: renderIntegrations, audit: () => renderAuditLog(),
-    settings: renderSettings,
-  };
-  renders[view]?.();
+  renderView(view);
 }
 
 async function startConsole() {
@@ -1207,12 +1351,24 @@ async function startConsole() {
 
   // Poll the supervision surface so an escalation raised while a
   // coordinator is looking at another view still reaches them.
+  //
+  // Only the supervision surface. This used to call hydrate() as well,
+  // re-fetching all fourteen collections every minute to refresh two
+  // numbers - eighteen requests a minute per open tab, which is what
+  // pushed the console past its own rate limit part way through a
+  // sitting. renderDashboard() already fetches stats, cases and drafts;
+  // the remaining collections are refreshed when a view is opened, after
+  // any write (refreshAndRender), and by the Refresh button.
   window.setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
-    await hydrate();
     renderDashboard();
     loadNotifications();
   }, 60_000);
 }
+
+// Outside the auth gate: the theme control belongs to the person at the
+// keyboard, not to the session, and the segments must show the active
+// choice even while the sign-in overlay is up.
+initThemeControl();
 
 initAuthGate(() => { startConsole(); });

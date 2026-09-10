@@ -72,7 +72,7 @@ export let INSIGHTS_DATA: {
   conditions: BarDatum[];
   countries: BarDatum[];
   referrals: BarDatum[];
-  conversionStages: { label: string; count: number; color: string }[];
+  conversionStages: { status: string; label: string; count: number; color: string }[];
   avgStay: number;
   avgResponseHrs: string;
   slaBreaches: number;
@@ -426,9 +426,15 @@ export async function hydrate(): Promise<string[]> {
         conditions: toBars(data.conditions || [], 'health_condition'),
         countries: toBars(data.countries || [], 'country'),
         referrals: toBars(data.referral_sources || [], 'referral_source'),
+        // The status is carried through, not just the label. The pipeline
+        // widget used to rebuild the status by lower-casing the label and
+        // replacing spaces -- "Consultation booked" became
+        // "consultation_booked", which is not a status any case has, so
+        // three of the six stages always counted zero.
         conversionStages: (data.conversion_stages || []).map((s: any, i: number) => ({
+          status: String(s.status ?? ''),
           label: s.label ?? String(s.status ?? '').replace(/_/g, ' '),
-          count: s.count,
+          count: Number(s.count ?? 0),
           color: FUNNEL_COLOURS[i % FUNNEL_COLOURS.length],
         })),
         avgStay: data.average_stay_days ?? 0,

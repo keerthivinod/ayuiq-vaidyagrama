@@ -3,8 +3,16 @@
    Design System v1.0
    ========================================== */
 
-/* === TOKENS === */
+/* === TOKENS ===
+   The console ships dark and stays dark unless somebody chooses otherwise.
+   Light is a full, deliberate palette rather than an inversion.
+
+   Every colour below is a token. Nothing outside this block should name a
+   literal colour, or it will survive the theme switch and go invisible.
+   ========================================== */
 :root {
+  color-scheme: dark;
+
   --bg-base: #0d1117;
   --bg-surface: #161b22;
   --bg-card: #1c2333;
@@ -23,6 +31,20 @@
   --accent-blue: #1f6feb;
   --accent-purple: #8957e5;
 
+  /* Text sitting ON a low-alpha tint of the same accent - a status pill,
+     a warning line. On dark these are the bright end of the ramp; on light
+     they must become the dark end, or they vanish into the tint. */
+  --accent-green-bright: #7ee787;
+  --accent-blue-bright: #79c0ff;
+  --accent-red-bright: #ff9492;
+  --accent-gold-bright: #e3b341;
+
+  /* Text on a SOLID accent fill (primary button, count bubble). */
+  --on-accent: #ffffff;
+
+  --status-dot-idle: #484f58;
+  --overlay: rgba(0,0,0,0.7);
+
   --sidebar-width: 240px;
   --topbar-height: 56px;
 
@@ -38,6 +60,51 @@
   --shadow-lg: 0 12px 40px rgba(0,0,0,0.6);
 
   --transition: all 0.2s ease;
+}
+
+/* === LIGHT THEME ===
+   Applied when the operator picks Light, and when they pick System on a
+   machine set to light. theme-init.js resolves System to an explicit
+   attribute before first paint, so there is no flash of the wrong theme.
+
+   The accents darken here. #d29922 gold reads at about 2.3:1 on white -
+   legible on our near-black ground, unreadable on paper-white - so each
+   accent has a light-mode value chosen for contrast rather than reused.
+   ========================================== */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-base: #f4f6f8;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-hover: #eceff3;
+  --border: #d7dde5;
+  --border-subtle: #e8ecf1;
+
+  --text-primary: #131b26;
+  --text-secondary: #59636f;
+  --text-muted: #8b95a1;
+
+  --accent-green: #1a7f37;
+  --accent-green-light: #14682d;
+  --accent-gold: #8a6100;
+  --accent-red: #c0202c;
+  --accent-blue: #0a58ca;
+  --accent-purple: #6b34d4;
+
+  --accent-green-bright: #0b5c26;
+  --accent-blue-bright: #0a4a9e;
+  --accent-red-bright: #a4141f;
+  --accent-gold-bright: #7a5300;
+
+  --on-accent: #ffffff;
+
+  --status-dot-idle: #b6bec9;
+  --overlay: rgba(19,27,38,0.45);
+
+  --shadow-sm: 0 1px 2px rgba(16,24,40,0.06);
+  --shadow-md: 0 4px 14px rgba(16,24,40,0.10);
+  --shadow-lg: 0 14px 40px rgba(16,24,40,0.16);
 }
 
 /* === RESET === */
@@ -195,7 +262,7 @@ body {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #484f58;
+  background: var(--status-dot-idle);
   flex-shrink: 0;
 }
 
@@ -323,7 +390,7 @@ body {
 .btn-primary {
   background: var(--accent-green);
   border-color: var(--accent-green-light);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
@@ -900,7 +967,7 @@ body {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.7);
+  background: var(--overlay);
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -1122,13 +1189,13 @@ body {
 
 .status-pill.patient_arrived {
   background: rgba(46,160,67,0.25);
-  color: #7ee787;
+  color: var(--accent-green-bright);
   border-color: rgba(46,160,67,0.5);
 }
 
 .status-pill.orientation_pending {
   background: rgba(31,111,235,0.2);
-  color: #79c0ff;
+  color: var(--accent-blue-bright);
   border-color: rgba(31,111,235,0.4);
 }
 
@@ -1560,7 +1627,7 @@ body {
 .feed-item.sla-breach { border-left:3px solid var(--accent-red); }
 .notification-bell { position:relative; cursor:pointer; font-size:18px; padding:6px; border-radius:var(--radius-sm); transition:var(--transition); }
 .notification-bell:hover { background:var(--bg-hover); }
-.notif-count { position:absolute; top:-2px; right:-2px; background:var(--accent-red); color:#fff; font-size:10px; font-weight:700; min-width:16px; height:16px; border-radius:999px; display:flex; align-items:center; justify-content:center; padding:0 3px; }
+.notif-count { position:absolute; top:-2px; right:-2px; background:var(--accent-red); color:var(--on-accent); font-size:10px; font-weight:700; min-width:16px; height:16px; border-radius:999px; display:flex; align-items:center; justify-content:center; padding:0 3px; }
 .notif-drawer { position:fixed; top:60px; right:16px; width:340px; background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-md); z-index:200; max-height:500px; overflow-y:auto; box-shadow:var(--shadow-lg); }
 .notif-drawer-header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border); font-weight:600; }
 .notif-item { padding:12px 16px; border-bottom:1px solid var(--border-subtle); transition:var(--transition); }
@@ -1723,7 +1790,7 @@ body {
   align-items: center;
   gap: 8px;
   padding-left: 12px;
-  border-left: 1px solid var(--border, #2a2f3a);
+  border-left: 1px solid var(--border);
 }
 .user-badge .user-name { font-size: 13px; font-weight: 600; }
 .user-badge .user-role {
@@ -1734,6 +1801,104 @@ body {
 
 /* An escalation the AI declined to answer must stand out in the drawer. */
 .notif-item.notif-urgent {
-  border-left: 3px solid #da3633;
+  border-left: 3px solid var(--accent-red);
   padding-left: 9px;
+}
+
+/* ── Colour theme switch ──────────────────────────────────────
+   A three-segment control rather than a cycling icon button: with a
+   cycling button nobody can tell what the next press will do, and
+   "Match system" is invisible as a state. Sized to sit in the topbar
+   without pushing the clock or the user badge out of the row.
+   ─────────────────────────────────────────────────────────── */
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-base);
+}
+
+.theme-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.theme-opt:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.theme-opt.selected {
+  background: var(--bg-card);
+  color: var(--accent-green-light);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Keyboard users need to see the target before they commit to it. */
+.theme-opt:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 1px;
+}
+
+/* Deliberately NOT hidden on narrow screens. It is 86px wide, and hiding
+   the one control the operator asked for is not a saving. */
+
+/* ── New-case form ────────────────────────────────────────── */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.form-field > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.form-field .search-input,
+.form-field .filter-select { width: 100%; }
+
+.form-note {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  border-left: 2px solid var(--accent-gold);
+  padding-left: 10px;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+@media (max-width: 640px) {
+  .form-grid { grid-template-columns: 1fr; }
 }

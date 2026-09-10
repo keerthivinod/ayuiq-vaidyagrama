@@ -321,3 +321,105 @@ describe('demo dates are the dates a person in the hospital would name', () => {
     );
   });
 });
+
+describe('opening a case by hand', () => {
+  test('the case reaches the queue rather than returning a fabricated id', () => {
+    // The demo branch of POST /cases returned { success: true,
+    // id: 'mock-id' } and stored nothing. The console reported success
+    // and the patient was nowhere.
+    const before = store.list('CASES').length;
+
+    const result = demo.createCase({
+      name: 'Anneke de Vries',
+      country: 'Netherlands',
+      email: 'anneke@example.nl',
+      health_condition: 'Rheumatoid arthritis, 4 years',
+      channel: 'VOICE_CALL',
+      priority: 'HIGH',
+    });
+
+    expect(result.status).toBe(200);
+    expect(store.list('CASES')).toHaveLength(before + 1);
+
+    const filed = store.find('CASES', result.body.id);
+    expect(filed.name).toBe('Anneke de Vries');
+    expect(filed.channel).toBe('VOICE_CALL');
+    expect(filed.priority).toBe('HIGH');
+    expect(filed.initials).toBe('AD');
+    // A hand-filed case is an enquiry, not an admission.
+    expect(filed.status).toBe('new_inquiry');
+    expect(filed.room_number).toBeNull();
+  });
+
+  test('it is visible through mock_data, so the cases route returns it', () => {
+    const { body } = demo.createCase({ name: 'Tomas Lindqvist' });
+    expect(mock.CASES.some((c) => c.id === body.id)).toBe(true);
+  });
+
+  test('it writes an audit line naming who opened it', () => {
+    demo.createCase({ name: 'Priya Nair' }, { actor: 'reception@vaidyagrama.com' });
+
+    const entry = store.list('AUDIT').find((a) => a.action_type === 'case_created');
+    expect(entry).toBeDefined();
+    expect(entry.actor).toBe('reception@vaidyagrama.com');
+    expect(entry.patient).toBe('Priya Nair');
+  });
+
+  test('a case with no name is refused rather than filed as blank', () => {
+    const before = store.list('CASES').length;
+    const result = demo.createCase({ country: 'Spain' });
+
+    expect(result.status).toBe(400);
+    expect(store.list('CASES')).toHaveLength(before);
+  });
+});
+
+describe('the demo dataset honours the database contract', () => {
+  // The console reads what the SQL path returns. Where the fixture used
+  // different names or different casing, the field silently arrived as
+  // undefined and the screen filled with placeholder text: every patient
+  // in the live feed read "No condition recorded".
+
+  test('cases carry health_condition, the column name the schema uses', () => {
+    for (const kase of store.list('CASES')) {
+      expect(typeof kase.health_condition).toBe('string');
+      expect(kase.health_condition.length).toBeGreaterThan(0);
+      expect(kase).not.toHaveProperty('condition');
+    }
+  });
+
+  test('drafts carry it too, so the approvals queue can show it', () => {
+    for (const draft of store.list('DRAFTS')) {
+      expect(typeof draft.health_condition).toBe('string');
+    }
+  });
+
+  test('channels use the channel_type enum values, not display casing', () => {
+    // 'WhatsApp' never matches the WHATSAPP the filter dropdown sends,
+    // so the channel filter silently returned nothing.
+    const allowed = new Set([
+      'EMAIL', 'WHATSAPP', 'VOICE_CALL', 'WEBSITE_FORM',
+      'WALK_IN', 'SOCIAL_MEDIA', 'REFERRAL', 'INSTAGRAM', 'SMS',
+    ]);
+    for (const kase of store.list('CASES')) {
+      expect(allowed.has(kase.channel)).toBe(true);
+    }
+  });
+
+  test('every conversion stage names a status some case can actually hold', () => {
+    // The pipeline widget matches these against live case statuses. A
+    // stage whose status matches nothing silently reads zero forever.
+    const statuses = new Set(store.list('CASES').map((c) => c.status));
+    const stages = store.collections.INSIGHTS.conversion_stages;
+
+    expect(stages.length).toBeGreaterThan(0);
+    for (const stage of stages) {
+      expect(typeof stage.status).toBe('string');
+      expect(stage.status).not.toBe('');
+    }
+    // At least half the funnel must correspond to cases on hand, or the
+    // dashboard shows a column of zeros next to a queue full of patients.
+    const matched = stages.filter((s) => statuses.has(s.status));
+    expect(matched.length).toBeGreaterThanOrEqual(Math.ceil(stages.length / 2));
+  });
+});

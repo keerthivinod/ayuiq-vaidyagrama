@@ -108,8 +108,8 @@ const CASES = [
   {
     id: 'C001', patient_id: 'P001', name: 'Margaret Sullivan', country: '🇬🇧 UK', city: 'London',
     gender: 'Female', age: 58, email: 'm.sullivan@example.co.uk', phone: '+44 7700 900123',
-    condition: 'Chronic lower back pain, 6 years', status: 'new_inquiry', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'WhatsApp', referral_source: 'WEBSITE',
+    health_condition: 'Chronic lower back pain, 6 years', status: 'new_inquiry', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'WHATSAPP', referral_source: 'WEBSITE',
     initials: 'MS', color: '#8957e5', room_number: null, rate_per_day: null,
     sla_breached: false, first_response_at: null, created_at: ago(6),
     last_message_at: ago(6), arrival_request_date: date(38), stay_nights: 21,
@@ -117,8 +117,8 @@ const CASES = [
   {
     id: 'C002', patient_id: 'P002', name: 'Rolf Bauer', country: '🇩🇪 DE', city: 'Munich',
     gender: 'Male', age: 47, email: 'r.bauer@example.de', phone: '+49 170 5550142',
-    condition: 'Stress, burnout, insomnia', status: 'qualified_inquiry', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'Email', referral_source: 'GOOGLE',
+    health_condition: 'Stress, burnout, insomnia', status: 'qualified_inquiry', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'EMAIL', referral_source: 'GOOGLE',
     initials: 'RB', color: '#1f6feb', room_number: null, rate_per_day: null,
     sla_breached: false, first_response_at: ago(3 * HOUR), created_at: ago(28),
     last_message_at: ago(28), arrival_request_date: date(24), stay_nights: 14,
@@ -126,8 +126,8 @@ const CASES = [
   {
     id: 'C003', patient_id: 'P003', name: 'Priya Mehta', country: '🇺🇸 US', city: 'New York',
     gender: 'Female', age: 41, email: 'priya.mehta@example.com', phone: '+1 646 555 0188',
-    condition: 'Weight management, thyroid', status: 'awaiting_payment', priority: 'HIGH',
-    persona: 'CONSULTATION FIRST', channel: 'Email', referral_source: 'OLD_PATIENT',
+    health_condition: 'Weight management, thyroid', status: 'awaiting_payment', priority: 'HIGH',
+    persona: 'CONSULTATION FIRST', channel: 'EMAIL', referral_source: 'OLD_PATIENT',
     initials: 'PM', color: '#d29922', room_number: null, rate_per_day: null,
     sla_breached: false, first_response_at: ago(2 * DAYS), created_at: ago(4 * DAYS),
     last_message_at: ago(70), arrival_request_date: date(19), stay_nights: 14,
@@ -135,8 +135,8 @@ const CASES = [
   {
     id: 'C004', patient_id: 'P004', name: 'Akira Tanaka', country: '🇯🇵 JP', city: 'Tokyo',
     gender: 'Male', age: 52, email: 'a.tanaka@example.jp', phone: '+81 90 5550 1234',
-    condition: 'Psoriasis, 11 years', status: 'booking_confirmed', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'WhatsApp', referral_source: 'VAIDYA_REFERRAL',
+    health_condition: 'Psoriasis, 11 years', status: 'booking_confirmed', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'WHATSAPP', referral_source: 'VAIDYA_REFERRAL',
     initials: 'AT', color: '#238636', room_number: 'Cottage 5', rate_per_day: 6500,
     sla_breached: false, first_response_at: ago(9 * DAYS), created_at: ago(11 * DAYS),
     last_message_at: ago(3 * HOUR), arrival_request_date: date(11), stay_nights: 21,
@@ -144,8 +144,8 @@ const CASES = [
   {
     id: 'C005', patient_id: 'P005', name: 'Sophie Laurent', country: '🇫🇷 FR', city: 'Paris',
     gender: 'Female', age: 36, email: 's.laurent@example.fr', phone: '+33 6 55 01 42 88',
-    condition: 'General enquiry — programmes and philosophy', status: 'new_inquiry', priority: 'MEDIUM',
-    persona: 'GENERAL AYURVEDA INTEREST', channel: 'Email', referral_source: 'SOCIAL_MEDIA',
+    health_condition: 'General enquiry — programmes and philosophy', status: 'new_inquiry', priority: 'MEDIUM',
+    persona: 'GENERAL AYURVEDA INTEREST', channel: 'EMAIL', referral_source: 'SOCIAL_MEDIA',
     initials: 'SL', color: '#da3633', room_number: null, rate_per_day: null,
     sla_breached: false, first_response_at: null, created_at: ago(5 * HOUR),
     last_message_at: ago(5 * HOUR), arrival_request_date: null, stay_nights: null,
@@ -153,8 +153,8 @@ const CASES = [
   {
     id: 'C006', patient_id: 'P006', name: 'Chen Wei', country: '🇸🇬 SG', city: 'Singapore',
     gender: 'Male', age: 44, email: 'chen.wei@example.sg', phone: '+65 8555 0119',
-    condition: 'Joint inflammation, early RA', status: 'consultation_scheduled', priority: 'MEDIUM',
-    persona: 'CONSULTATION FIRST', channel: 'WhatsApp', referral_source: 'DIRECT',
+    health_condition: 'Joint inflammation, early RA', status: 'consultation_scheduled', priority: 'MEDIUM',
+    persona: 'CONSULTATION FIRST', channel: 'WHATSAPP', referral_source: 'DIRECT',
     initials: 'CW', color: '#1f6feb', room_number: null, rate_per_day: null,
     sla_breached: false, first_response_at: ago(3 * DAYS), created_at: ago(4 * DAYS),
     last_message_at: ago(8 * HOUR), arrival_request_date: date(45), stay_nights: 28,
@@ -162,8 +162,8 @@ const CASES = [
   {
     id: 'C007', patient_id: 'P007', name: 'Fatima Al-Rashid', country: '🇦🇪 UAE', city: 'Dubai',
     gender: 'Female', age: 49, email: 'f.alrashid@example.ae', phone: '+971 50 555 0143',
-    condition: 'Type 2 diabetes management', status: 'awaiting_travel_details', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'Email', referral_source: 'TRAVEL_OPERATOR',
+    health_condition: 'Type 2 diabetes management', status: 'awaiting_travel_details', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'EMAIL', referral_source: 'TRAVEL_OPERATOR',
     initials: 'FA', color: '#d29922', room_number: 'Suite 2', rate_per_day: 9000,
     sla_breached: false, first_response_at: ago(8 * DAYS), created_at: ago(10 * DAYS),
     last_message_at: ago(26 * HOUR), arrival_request_date: date(13), stay_nights: 28,
@@ -171,7 +171,7 @@ const CASES = [
   {
     id: 'C008', patient_id: 'P008', name: 'Carlos Mendoza', country: '🇲🇽 MX', city: 'Mexico City',
     gender: 'Male', age: 39, email: 'c.mendoza@example.mx', phone: '+52 55 5555 0177',
-    condition: 'Panchakarma — comparing centres', status: 'new_inquiry', priority: 'LOW',
+    health_condition: 'Panchakarma — comparing centres', status: 'new_inquiry', priority: 'LOW',
     persona: 'PRICE COMPARISON', channel: 'WEBSITE_FORM', referral_source: 'WEBSITE',
     initials: 'CM', color: '#8957e5', room_number: null, rate_per_day: null,
     sla_breached: true, first_response_at: null, created_at: ago(15 * HOUR),
@@ -180,8 +180,8 @@ const CASES = [
   {
     id: 'C009', patient_id: 'P009', name: 'Anke Petersen', country: '🇩🇪 DE', city: 'Berlin',
     gender: 'Female', age: 61, email: 'a.petersen@example.de', phone: '+49 170 5550188',
-    condition: 'Osteoarthritis, both knees', status: 'taxi_booked', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'Email', referral_source: 'OLD_PATIENT',
+    health_condition: 'Osteoarthritis, both knees', status: 'taxi_booked', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'EMAIL', referral_source: 'OLD_PATIENT',
     initials: 'AP', color: '#238636', room_number: 'Cottage 3', rate_per_day: 6500,
     sla_breached: false, first_response_at: ago(20 * DAYS), created_at: ago(22 * DAYS),
     last_message_at: ago(2 * DAYS), arrival_request_date: date(1), stay_nights: 21,
@@ -189,8 +189,8 @@ const CASES = [
   {
     id: 'C010', patient_id: 'P010', name: 'James Wright', country: '🇦🇺 AU', city: 'Melbourne',
     gender: 'Male', age: 55, email: 'j.wright@example.au', phone: '+61 4 5550 1234',
-    condition: 'Chronic fatigue syndrome', status: 'treatment_stay', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'WhatsApp', referral_source: 'GOOGLE',
+    health_condition: 'Chronic fatigue syndrome', status: 'treatment_stay', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'WHATSAPP', referral_source: 'GOOGLE',
     initials: 'JW', color: '#1f6feb', room_number: 'Cottage 8', rate_per_day: 6500,
     sla_breached: false, first_response_at: ago(40 * DAYS), created_at: ago(42 * DAYS),
     last_message_at: ago(3 * DAYS), arrival_request_date: date(-7), stay_nights: 21,
@@ -198,8 +198,8 @@ const CASES = [
   {
     id: 'C011', patient_id: 'P011', name: 'Keiko Yamamoto', country: '🇯🇵 JP', city: 'Osaka',
     gender: 'Female', age: 46, email: 'k.yamamoto@example.jp', phone: '+81 90 5550 8877',
-    condition: 'Eczema, chronic', status: 'discharged', priority: 'MEDIUM',
-    persona: 'SERIOUS ADMISSION', channel: 'Email', referral_source: 'VAIDYA_REFERRAL',
+    health_condition: 'Eczema, chronic', status: 'discharged', priority: 'MEDIUM',
+    persona: 'SERIOUS ADMISSION', channel: 'EMAIL', referral_source: 'VAIDYA_REFERRAL',
     initials: 'KY', color: '#d29922', room_number: 'Cottage 1', rate_per_day: 6500,
     sla_breached: false, first_response_at: ago(60 * DAYS), created_at: ago(62 * DAYS),
     last_message_at: ago(7 * DAYS), arrival_request_date: date(-28), stay_nights: 21,
@@ -207,8 +207,8 @@ const CASES = [
   {
     id: 'C012', patient_id: 'P012', name: 'Maria Torres', country: '🇪🇸 ES', city: 'Madrid',
     gender: 'Female', age: 53, email: 'm.torres@example.es', phone: '+34 6 5550 1234',
-    condition: 'Rasayana / rejuvenation', status: 'post_discharge_followup', priority: 'LOW',
-    persona: 'LONG TERM PLANNING', channel: 'Email', referral_source: 'DIRECT',
+    health_condition: 'Rasayana / rejuvenation', status: 'post_discharge_followup', priority: 'LOW',
+    persona: 'LONG TERM PLANNING', channel: 'EMAIL', referral_source: 'DIRECT',
     initials: 'MT', color: '#8957e5', room_number: 'Suite 1', rate_per_day: 9000,
     sla_breached: false, first_response_at: ago(90 * DAYS), created_at: ago(95 * DAYS),
     last_message_at: ago(14 * DAYS), arrival_request_date: date(-60), stay_nights: 27,
@@ -216,8 +216,8 @@ const CASES = [
   {
     id: 'C013', patient_id: 'P013', name: 'Ingrid Larsen', country: '🇳🇴 NO', city: 'Oslo',
     gender: 'Female', age: 50, email: 'i.larsen@example.no', phone: '+47 4555 0122',
-    condition: 'Migraine, hormonal', status: 'payment_received', priority: 'HIGH',
-    persona: 'SERIOUS ADMISSION', channel: 'Email', referral_source: 'OLD_PATIENT',
+    health_condition: 'Migraine, hormonal', status: 'payment_received', priority: 'HIGH',
+    persona: 'SERIOUS ADMISSION', channel: 'EMAIL', referral_source: 'OLD_PATIENT',
     initials: 'IL', color: '#0f766e', room_number: 'Cottage 10', rate_per_day: 6500,
     sla_breached: false, first_response_at: ago(6 * DAYS), created_at: ago(7 * DAYS),
     last_message_at: ago(20 * HOUR), arrival_request_date: date(16), stay_nights: 14,
@@ -225,8 +225,8 @@ const CASES = [
   {
     id: 'C014', patient_id: 'P014', name: 'David Okonkwo', country: '🇳🇬 NG', city: 'Lagos',
     gender: 'Male', age: 43, email: 'd.okonkwo@example.ng', phone: '+234 803 555 0134',
-    condition: 'Hypertension, lifestyle', status: 'treatment_stay', priority: 'MEDIUM',
-    persona: 'SERIOUS ADMISSION', channel: 'WhatsApp', referral_source: 'SOCIAL_MEDIA',
+    health_condition: 'Hypertension, lifestyle', status: 'treatment_stay', priority: 'MEDIUM',
+    persona: 'SERIOUS ADMISSION', channel: 'WHATSAPP', referral_source: 'SOCIAL_MEDIA',
     initials: 'DO', color: '#da3633', room_number: 'Suite 3', rate_per_day: 9000,
     sla_breached: false, first_response_at: ago(35 * DAYS), created_at: ago(36 * DAYS),
     last_message_at: ago(2 * DAYS), arrival_request_date: date(-12), stay_nights: 28,
@@ -241,7 +241,7 @@ const CASES = [
 const DRAFTS = [
   {
     id: 'D001', case_id: 'C001', name: 'Margaret Sullivan', country: '🇬🇧 UK',
-    condition: 'Chronic lower back pain, 6 years', priority: 'HIGH', persona: 'SERIOUS ADMISSION',
+    health_condition: 'Chronic lower back pain, 6 years', priority: 'HIGH', persona: 'SERIOUS ADMISSION',
     created_at: ago(4), status: 'PENDING',
     confidence_score: 76, autonomy_tier: 'suggest', auto_send_eligible: false,
     decision_reasons: [
@@ -263,7 +263,7 @@ const DRAFTS = [
   },
   {
     id: 'D002', case_id: 'C002', name: 'Rolf Bauer', country: '🇩🇪 DE',
-    condition: 'Stress, burnout, insomnia', priority: 'HIGH', persona: 'SERIOUS ADMISSION',
+    health_condition: 'Stress, burnout, insomnia', priority: 'HIGH', persona: 'SERIOUS ADMISSION',
     created_at: ago(22), status: 'PENDING',
     confidence_score: 81, autonomy_tier: 'suggest', auto_send_eligible: false,
     decision_reasons: [
@@ -284,7 +284,7 @@ const DRAFTS = [
   },
   {
     id: 'D003', case_id: 'C005', name: 'Sophie Laurent', country: '🇫🇷 FR',
-    condition: 'General enquiry — programmes and philosophy', priority: 'MEDIUM',
+    health_condition: 'General enquiry — programmes and philosophy', priority: 'MEDIUM',
     persona: 'GENERAL AYURVEDA INTEREST', created_at: ago(3 * HOUR), status: 'PENDING',
     confidence_score: 93, autonomy_tier: 'auto_send', auto_send_eligible: true,
     decision_reasons: [
@@ -304,7 +304,7 @@ const DRAFTS = [
   },
   {
     id: 'D004', case_id: 'C008', name: 'Carlos Mendoza', country: '🇲🇽 MX',
-    condition: 'Panchakarma — comparing centres', priority: 'LOW', persona: 'PRICE COMPARISON',
+    health_condition: 'Panchakarma — comparing centres', priority: 'LOW', persona: 'PRICE COMPARISON',
     created_at: ago(45), status: 'PENDING',
     confidence_score: 58, autonomy_tier: 'escalate', auto_send_eligible: false,
     decision_reasons: [

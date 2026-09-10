@@ -37,6 +37,25 @@ the pipeline run on real messages rather than reading it.
 | `POST /roomsys/book` was never sent `room_id` | **Every booking from the public website failed** with a 400 and a generic "Booking failed" alert. The form had never worked | Fixed and verified in a browser |
 | CSP blocked the booking page's own scripts | The page rendered and no button did anything | Exception scoped to the two legacy static pages only |
 | The booking page advertised **air conditioning** | Vaidyagrama is built of mud and lime and has none by design — the page contradicted the knowledge base the agent quotes | Descriptions rewritten from the room data |
+
+### Defects found in the third pass
+
+Found by adding the light theme and then auditing the console in a real
+browser — measuring contrast, exercising every control, and watching the
+server logs while the console ran.
+
+| Defect | Consequence | Status |
+|---|---|---|
+| **The API rate limit was below the console's own idle cost** | 100 requests per 15 minutes, against a console that spends 18 on sign-in and was polling 18 a minute. After roughly six minutes every view began reporting "Could not load" while the server logged 429s. **This would have broken the demo in front of the customer, part way through** | Limit raised to 1000/15 min with the arithmetic recorded; the sign-in limiter (10 attempts) is unchanged |
+| The 60-second poll re-fetched **all fourteen collections** | To refresh two numbers. It was the reason the limit was reached at all | Polls only the supervision surface: 4 requests a minute |
+| The demo dataset used `condition`, the schema uses `health_condition` | The field arrived as `undefined`, so **every patient in the live inquiry feed and the approvals queue read "No condition recorded"** | Dataset aligned to the schema; a test now holds it there |
+| Channels were stored as `WhatsApp` / `Email`, the enum is `WHATSAPP` / `EMAIL` | The channel filter matched nothing, the channel icons all fell back to the email icon, and `WEBSITE_FORM` appeared raw next to patients' names | Enum values used; a display label added for the screen |
+| The demo `GET /cases` **ignored every query parameter** | Status, priority, channel and search all appeared to work and changed nothing | Filters implemented to match the SQL path |
+| Pipeline Status rebuilt the status by lower-casing the label | `"Consultation booked"` → `consultation_booked`, which is not a status any case holds. **Three of the six funnel stages read zero permanently**, next to a queue of fourteen patients | The status is carried through instead of reconstructed |
+| Topbar **Refresh had no handler** | It rendered, took clicks, and did nothing | Wired; re-hydrates and re-renders the open view |
+| **"+ New Case" and its modal had no handlers**, and the form was never built | Cases arriving by phone or walk-in had no way into the system. The demo branch of `POST /cases` also returned a fabricated id and stored nothing | Form built, wired, and the demo branch now files the case, with an audit line |
+| Two copies of the view-to-renderer map had drifted | The copy used after a write was missing the agent console and approvals, so refreshing while either was open rendered nothing | Single map, one source of truth |
+
 | Demo dates were built via `toISOString()` from local midnight | In India — the hospital's own timezone — **every date came out a day early**. "Arriving tomorrow" showed today | Built from local components |
 
 The last one was found by the agent itself: asked to write the shift

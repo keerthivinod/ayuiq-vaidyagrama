@@ -25,6 +25,67 @@ const STATUS_AFTER_REPLY = {
   qualified_inquiry: 'qualified_inquiry',
 };
 
+// ── Cases ───────────────────────────────────────────────────
+
+/** Avatar colours, matched to the ones the console already assigns. */
+const CASE_COLOURS = ['#8957e5', '#1f6feb', '#238636', '#d29922', '#da3633', '#0f766e'];
+
+/**
+ * Files a case somebody entered by hand — a phone call, a walk-in, a
+ * referral that arrived outside any channel the agent watches.
+ *
+ * The demo branch of POST /cases used to return { success: true,
+ * id: 'mock-id' } and store nothing, so the new case never appeared in
+ * the queue it had supposedly been added to.
+ */
+function createCase(body, { actor = 'Demo User' } = {}) {
+  const name = String(body.name || '').trim();
+  if (!name) return { status: 400, body: { error: 'A patient name is required.' } };
+
+  const initials = name.split(/\s+/).slice(0, 2)
+    .map((word) => word[0] || '').join('').toUpperCase();
+
+  const kase = store.insert('CASES', {
+    id: store.nextId('C9'),
+    patient_id: store.nextId('P9'),
+    name,
+    country: body.country || '—',
+    city: body.city || null,
+    gender: body.gender || null,
+    age: body.age ? parseInt(body.age, 10) : null,
+    email: body.email || null,
+    phone: body.phone || null,
+    health_condition: body.health_condition || 'Not yet recorded',
+    status: 'new_inquiry',
+    priority: body.priority || 'MEDIUM',
+    persona: body.persona || 'INFORMATION SEEKER',
+    channel: body.channel || 'EMAIL',
+    referral_source: body.referral_source || 'DIRECT',
+    initials: initials || '?',
+    color: CASE_COLOURS[store.list('CASES').length % CASE_COLOURS.length],
+    room_number: null,
+    rate_per_day: null,
+    sla_breached: false,
+    first_response_at: null,
+    created_at: nowIso(),
+    last_message_at: nowIso(),
+    arrival_request_date: body.arrival_request_date || null,
+    stay_nights: body.stay_nights ? parseInt(body.stay_nights, 10) : null,
+  });
+
+  store.audit({
+    action_type: 'case_created',
+    actor,
+    actor_type: 'STAFF',
+    case_id: kase.id,
+    patient: name,
+    details: `Case opened by hand · ${kase.channel} · ${kase.health_condition}`,
+    icon: '📝',
+  });
+
+  return { status: 200, body: { success: true, id: kase.id, patient_id: kase.patient_id } };
+}
+
 // ── Drafts ──────────────────────────────────────────────────
 
 /**
@@ -451,7 +512,7 @@ module.exports = {
 
   approveDraft, rejectDraft,
   verifyPayment, recordPayment,
-  updateCaseStatus,
+  createCase, updateCaseStatus,
   updateTaxi,
   createConsultation, updateConsultation,
   updateFollowup,

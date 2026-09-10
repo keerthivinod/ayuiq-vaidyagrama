@@ -422,7 +422,20 @@ const config = {
     cors_origins: optional('CORS_ORIGINS', 'http://localhost:5173,http://localhost:3000')
       .split(',').map(s => s.trim()),
     rate_limit_window_ms: parseInt(optional('RATE_LIMIT_WINDOW_MS', '900000')), // 15 min
-    rate_limit_max: parseInt(optional('RATE_LIMIT_MAX', '100')),
+
+    // Sized against what the staff console actually costs, not a round
+    // number. One open tab spends 18 calls on sign-in (14 collections +
+    // stats + cases + drafts + notifications) and 4 per minute polling
+    // for escalations after that. The old ceiling of 100 per 15 minutes
+    // was below a single coordinator's idle cost: the console ran for
+    // about six minutes and then every view began reporting "Could not
+    // load" while the server logged 429s.
+    //
+    // 1000 per 15 minutes leaves room for roughly a dozen staff sharing
+    // one hospital NAT address, and still stops a scripted scrape.
+    // Brute-force protection is not this limiter's job - authLimiter
+    // caps sign-in at 10 attempts per 15 minutes and is unchanged.
+    rate_limit_max: parseInt(optional('RATE_LIMIT_MAX', '1000')),
     bcrypt_rounds: parseInt(optional('BCRYPT_ROUNDS', '12')),
   },
 };
