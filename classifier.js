@@ -126,8 +126,32 @@ function scorePriority(analysis, followUpCount = 0) {
   else if (score >= 4) priority = 'MEDIUM';
   else priority = 'LOW';
 
+  // ── Clinical and relationship overrides ────────────────────
+  //
+  // Everything above scores how *qualified a lead* the message is:
+  // arrival dates, budget signals, contact details. None of it measures
+  // risk. A patient writing "tightness in my chest, my left arm is numb"
+  // supplies no dates, no budget and no phone number, so it scored 0 and
+  // was filed LOW — below someone asking about room rates. In a queue
+  // sorted by priority, the emergency sinks to the bottom.
+  //
+  // These intents set a floor regardless of lead quality.
+  let reason = null;
+
+  if (intents.includes('emergency')) {
+    priority = 'CRITICAL';
+    reason = 'Possible medical emergency — clinical urgency overrides lead scoring';
+  } else if (intents.includes('medical_advice') || intents.includes('complaint')) {
+    if (priority !== 'HIGH') reason = `Raised to HIGH: ${intents.includes('complaint') ? 'complaint' : 'clinical question'} needs a person`;
+    priority = 'HIGH';
+  } else if (intents.includes('refund_request')) {
+    if (priority !== 'HIGH') reason = 'Raised to HIGH: money is in dispute';
+    priority = 'HIGH';
+  }
+
   return {
     priority,
+    priority_reason: reason,
     score,
     max_possible: Object.values(PRIORITY_WEIGHTS).reduce((a, b) => a + b, 0),
     signals_matched: score,
@@ -147,6 +171,7 @@ function classifyAndScore(messageAnalysis, followUpCount = 0) {
     persona_confidence: persona.confidence,
     persona_scores: persona.all_scores,
     priority: priority.priority,
+    priority_reason: priority.priority_reason,
     priority_score: priority.score,
     priority_signals: priority.signals_matched,
   };

@@ -5,6 +5,7 @@
  */
 
 const express = require('express');
+const demo = require('../demo/handlers');
 const router = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
 
@@ -49,7 +50,10 @@ module.exports = function (db) {
 
   router.patch('/taxi/:id', authenticate, authorise('operations:write'), async (req, res) => {
     const { driver_name, driver_phone, status, patient_confirmed } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.updateTaxi(req.params.id, req.body, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     const updates = [], params = []; let idx = 1;
     if (driver_name)          { updates.push(`driver_name=$${idx++}`);          params.push(driver_name); }
@@ -121,7 +125,10 @@ module.exports = function (db) {
 
   router.patch('/taxi-bookings/:id', authenticate, authorise('operations:write'), async (req, res) => {
     const { driver_name, driver_phone, status, patient_confirmed, confirmation_sent_to_patient, vehicle_type, notes } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.updateTaxi(req.params.id, req.body, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     const updates = [], params = []; let idx = 1;
     if (driver_name) { updates.push(`driver_name=$${idx++}`); params.push(driver_name); }
@@ -196,6 +203,10 @@ module.exports = function (db) {
   });
 
   router.post('/consultations', authenticate, authorise('operations:write'), async (req, res) => {
+    if (!db) {
+      const r = demo.createConsultation(req.body, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
     const { case_id, patient_id, vaidya_name, scheduled_at, duration_minutes, mode, fee, meeting_link } = req.body;
     if (!case_id || !patient_id) return res.status(400).json({ error: 'case_id and patient_id are required' });
     if (!db) return res.json({ success: true, id: 'mock-consult' });
@@ -217,6 +228,10 @@ module.exports = function (db) {
   });
 
   router.patch('/consultations/:id', authenticate, authorise('operations:write'), async (req, res) => {
+    if (!db) {
+      const r = demo.updateConsultation(req.params.id, req.body);
+      return res.status(r.status).json(r.body);
+    }
     const { status, notes, fee_collected, meeting_link } = req.body;
     if (!db) return res.json({ success: true });
 
@@ -348,7 +363,10 @@ module.exports = function (db) {
 
   router.patch('/followups/:id', authenticate, authorise('operations:write'), async (req, res) => {
     const { status, response, forwarded_to, completed_date, sent_via } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.updateFollowup(req.params.id, req.body, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     const updates = [], params = []; let idx = 1;
     if (status)         { updates.push(`status=$${idx++}`);         params.push(status); }

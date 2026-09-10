@@ -22,6 +22,27 @@ what is verified, and what still stands between here and a live launch.
 | Request sanitiser converted arrays to objects | Every array-bodied endpoint silently broken | Arrays preserved |
 | Dashboard made zero API calls | "Approve & Send" showed success without contacting anyone | Wired to the API, behind sign-in |
 
+### Safety defects found in the second pass
+
+These were found by building the Live Agent Console — that is, by watching
+the pipeline run on real messages rather than reading it.
+
+| Defect | Consequence | Status |
+|---|---|---|
+| The analyser and the safety matrix used **different intent vocabularies** | `emergency`, `medical_advice`, `complaint` and `refund_request` are the clinical hard-blocks — and were names the analyser could never emit. **The hard-blocks were unreachable on a real message.** A patient describing chest pain classified as `general_inquiry` | Patterns added; every analyser intent is now in the matrix, enforced by a test |
+| Six other intents fell through to the conservative `?? 3` default | Travel, accommodation and follow-up questions all scored as risky, so **nothing could ever earn auto-send** — graded autonomy could not promote anything | Scored explicitly |
+| Priority scored **lead quality only** | A chest-pain message supplies no dates, budget or phone number, so it scored 0 and was filed **LOW** — below someone asking about room rates. In a queue sorted by priority the emergency sinks to the bottom | Clinical intents now set a floor; emergencies are `CRITICAL` |
+| Reasoning tokens consumed the whole `max_tokens` budget | The API returns success with **empty content** and `finish_reason: length`. Every caller saw "returned an empty response". At the default 1000-token budget this would have hit patient-facing draft generation on any long reply | Retries once with a wider budget; the error now names the cause |
+| The confidence reason named the wrong intent | An audit line read `Primary intent "travel_details" → safety 4/10` when `travel_details` is 9 and the 4 came from a co-detected intent — sending anyone reviewing a decision to the wrong place | Names the governing intent |
+| `POST /roomsys/book` was never sent `room_id` | **Every booking from the public website failed** with a 400 and a generic "Booking failed" alert. The form had never worked | Fixed and verified in a browser |
+| CSP blocked the booking page's own scripts | The page rendered and no button did anything | Exception scoped to the two legacy static pages only |
+| The booking page advertised **air conditioning** | Vaidyagrama is built of mud and lime and has none by design — the page contradicted the knowledge base the agent quotes | Descriptions rewritten from the room data |
+| Demo dates were built via `toISOString()` from local midnight | In India — the hospital's own timezone — **every date came out a day early**. "Arriving tomorrow" showed today | Built from local components |
+
+The last one was found by the agent itself: asked to write the shift
+handover, it reported a one-day discrepancy between the occupancy register
+and the airport transfer for the same patient.
+
 Two defects were found **by** the new tests, not before them:
 
 - A draft reading *"I am not sure. I cannot confirm. Please verify with our
@@ -77,9 +98,6 @@ Patient data access is now audited (migration 014,
 `v_patient_access_report`), which was the largest single compliance gap.
 
 ### Should be done before launch
-- **Nine views in the dashboard still show demo data.** Each carries a
-  visible banner saying so. Payments, occupancy, taxi and follow-ups are
-  the ones staff will most want next.
 - **No inbound email handler.** Email is a primary channel for
   international patients; only outbound works.
 - **No load test.** The booking constraint is correct by construction but
@@ -140,7 +158,8 @@ strong domain modelling, good architecture, but unwired, unverified, and
 carrying several defects that would have caused patient harm or a data
 breach on the first real week of use.
 
-It is now approximately **70%**. The safety-critical and security-critical
+It is now approximately **75%**, and the whole system is demonstrable
+end to end without a database — see [DEMO_GUIDE.md](DEMO_GUIDE.md). The safety-critical and security-critical
 paths are fixed, tested and verified running. What remains is compliance
 paperwork, tenant isolation, the rest of the dashboard, and a staging run
 of the migrations — all of it scheduled work rather than unknown risk.

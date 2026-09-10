@@ -4,6 +4,7 @@
  */
 
 const express = require('express');
+const demo = require('../demo/handlers');
 const router = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
 const { logger } = require('../utils/logger');
@@ -12,7 +13,11 @@ module.exports = function (db) {
 
   // ── LIST PENDING DRAFTS ────────────────────────────────────
   router.get('/drafts', authenticate, authorise('drafts:read'), async (req, res) => {
-    if (!db) return res.json(require('../mock_data').DRAFTS);
+    if (!db) {
+      // The SQL path filters to PENDING. Returning every draft here put
+      // already-sent replies back into the approval queue.
+      return res.json(require('../mock_data').DRAFTS.filter((d) => d.status === 'PENDING'));
+    }
     try {
       const result = await db.query(`
         SELECT d.*, p.name, p.country, c.health_condition, c.persona, c.priority, c.channel
@@ -33,7 +38,13 @@ module.exports = function (db) {
     const { edited_content, staff_id } = req.body;
     const approvedBy = staff_id || req.user?.id || null;
 
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.approveDraft(req.params.id, {
+        editedContent: edited_content,
+        actor: req.user?.name || approvedBy || 'Demo User',
+      });
+      return res.status(r.status).json(r.body);
+    }
 
     try {
       const draft = await db.query('SELECT * FROM draft_replies WHERE id = $1', [req.params.id]);
@@ -181,7 +192,10 @@ module.exports = function (db) {
   // ── REJECT DRAFT ───────────────────────────────────────────
   router.post('/drafts/:id/reject', authenticate, authorise('drafts:reject'), async (req, res) => {
     const { reason } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.rejectDraft(req.params.id, { reason, actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     try {
       const draft = await db.query('SELECT case_id FROM draft_replies WHERE id = $1', [req.params.id]);
@@ -220,7 +234,10 @@ module.exports = function (db) {
 
   // ── VERIFY PAYMENT ─────────────────────────────────────────
   router.post('/payments/:id/verify', authenticate, authorise('payments:verify'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) {
+      const r = demo.verifyPayment(req.params.id, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     try {
       await db.query(
@@ -252,7 +269,10 @@ module.exports = function (db) {
   router.post('/payments', authenticate, authorise('payments:verify'), async (req, res) => {
     const { case_id, amount, currency, transaction_ref, payment_method, receipt_url } = req.body;
     if (!case_id || !amount) return res.status(400).json({ error: 'case_id and amount are required' });
-    if (!db) return res.json({ success: true, id: 'mock-payment' });
+    if (!db) {
+      const r = demo.recordPayment({ case_id, amount, currency, transaction_ref, payment_method });
+      return res.status(r.status).json(r.body);
+    }
 
     try {
       const result = await db.query(

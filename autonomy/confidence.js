@@ -50,6 +50,20 @@ const INTENT_SAFETY = {
   emergency:              0,
   refund_request:         0,
 
+  // Names emitted by message_analyzer.js.
+  //
+  // The matrix and the analyser were written against different intent
+  // vocabularies: only four names overlapped, so admission, room, travel,
+  // taxi, treatment and follow-up messages all fell through to the
+  // conservative `?? 3` default below. Every one of them scored as though
+  // it were risky, which is why nothing could ever earn auto-send.
+  admission_inquiry:      6,
+  room_availability:      5,
+  treatment_info:         7,
+  follow_up:              6,
+  travel_details:         9,
+  taxi_request:           8,
+
   // Unknown — be conservative
   general_inquiry:        4,
   unknown:                3,
@@ -238,15 +252,26 @@ function scoreIntents(intents, reasons) {
     return 0;
   }
 
-  // Take the lowest-safety intent (worst case wins)
-  const minSafety = intents.reduce((min, intent) => {
+  // Take the lowest-safety intent (worst case wins).
+  //
+  // The reason line must name that intent, not intents[0]. Reporting the
+  // first-detected intent alongside the minimum score told reviewers that
+  // "travel_details" scored 4/10 when travel_details is 9 and the 4 came
+  // from a co-detected general_inquiry — sending anyone auditing a
+  // decision to the wrong place.
+  let governing = intents[0];
+  let minSafety = 10;
+  for (const intent of intents) {
     const safety = INTENT_SAFETY[intent] ?? 3;
-    return Math.min(min, safety);
-  }, 10);
+    if (safety < minSafety) { minSafety = safety; governing = intent; }
+  }
 
   const score = Math.round((minSafety / 10) * 30);
-  const primary = intents[0];
-  reasons.push(`Primary intent "${primary}" → safety ${minSafety}/10`);
+  reasons.push(
+    intents.length > 1
+      ? `Lowest-safety intent "${governing}" → safety ${minSafety}/10 (of ${intents.length} detected)`
+      : `Intent "${governing}" → safety ${minSafety}/10`
+  );
   return score;
 }
 

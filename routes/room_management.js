@@ -46,6 +46,8 @@
  */
 
 const express = require('express');
+const demo = require('../demo/handlers');
+const demoStore = require('../demo/store');
 const rateLimit = require('express-rate-limit');
 const { authenticate, authorise } = require('../middleware/auth');
 const { auditPatientAccess } = require('../middleware/phi_audit');
@@ -174,12 +176,13 @@ function buildRouter(db) {
   // ── Doctor directory ───────────────────────────────────────
   router.get('/doctors', publicReadLimiter, async (req, res) => {
     if (!db) {
-      return res.json([
-        { id: '1', full_name: 'Vaidya Devan Nair', specializations: ['General Health', 'Eye Health'], is_available_online: true },
-        { id: '2', full_name: 'Vaidya Kiran Das', specializations: ['General Health', 'Gut Health'], is_available_online: true },
-        { id: '3', full_name: 'Vaidya Ravi Pillai', specializations: ['General Health', 'Skin Health'], is_available_online: true },
-        { id: '4', full_name: 'Vaidya Hari Shankar', specializations: ['Cancer', 'Autoimmune'], is_available_online: true },
-      ]);
+      return res.json(demoStore.list('VAIDYAS').map((v) => ({
+        id: v.id,
+        full_name: v.name,
+        specializations: v.specialisation.split(',').map((x) => x.trim()),
+        languages: v.languages,
+        is_available_online: v.is_available_online !== false,
+      })));
     }
     try {
       // Explicit column list: SELECT * would expose internal notes and
@@ -223,13 +226,10 @@ function buildRouter(db) {
     if (windowError) return res.status(400).json({ error: windowError });
 
     if (!db) {
-      return res.json({
-        available: true,
-        rooms: [
-          { id: '1', room_number: 'C1-101', room_type: 'standard', room_facing: 'front', rate_inr: 2500 },
-          { id: '3', room_number: 'C2-201', room_type: 'deluxe', room_facing: 'front', rate_inr: 3500 },
-        ],
+      const r = demo.searchAvailability({
+        check_in, check_out, category: category_id, adults,
       });
+      return res.status(r.status).json(r.body);
     }
 
     // Placeholder numbering is built incrementally. The previous version
@@ -324,12 +324,11 @@ function buildRouter(db) {
     const reference = generateBookingReference();
 
     if (!db) {
-      return res.json({
-        success: true,
-        booking_reference: reference,
-        status: 'provisional',
-        message: 'Request received (mock mode)',
-      });
+      const r = demo.createBooking({
+        room_id, check_in_date, check_out_date, adults: adultCount, children: childCount,
+        guest_name, guest_email, guest_phone, guest_country, source,
+      }, reference);
+      return res.status(r.status).json(r.body);
     }
 
     // ── Transactional booking ────────────────────────────────
@@ -663,10 +662,8 @@ function buildRouter(db) {
     const { status, date } = req.query;
 
     if (!db) {
-      return res.json([
-        { id: '1', booking_reference: 'VG-2026-1001', guest_name: 'Sophie Müller', room_number: 'C1-102', check_in_date: '2026-05-01', check_out_date: '2026-05-05', number_of_nights: 4, total_inr: 10000, status: 'checked_in' },
-        { id: '2', booking_reference: 'VG-2026-1002', guest_name: 'James Fletcher', room_number: 'NG-03', check_in_date: '2026-05-05', check_out_date: '2026-05-12', number_of_nights: 7, total_inr: 35000, status: 'confirmed' },
-      ]);
+      const rows = demoStore.list('BOOKINGS');
+      return res.json(status ? rows.filter((b) => b.status === status) : rows);
     }
 
     const params = [];
@@ -702,11 +699,13 @@ function buildRouter(db) {
   // ── Housekeeping ───────────────────────────────────────────
   router.get('/housekeeping', authenticate, authorise('operations:read'), async (req, res) => {
     if (!db) {
-      return res.json([
-        { room_number: 'C1-101', status: 'ready', assigned_to: null },
-        { room_number: 'C1-102', status: 'dirty', assigned_to: 'Maria' },
-        { room_number: 'C2-201', status: 'ready', assigned_to: null },
-      ]);
+      return res.json(demoStore.list('ROOMS').map((r) => ({
+        room_number: r.room_number,
+        cluster_name: r.cluster_name,
+        status: r.housekeeping,
+        room_status: r.status,
+        assigned_to: r.housekeeping === 'DIRTY' ? 'Housekeeping team' : null,
+      })));
     }
     try {
       const result = await db.query(
@@ -734,9 +733,16 @@ function buildRouter(db) {
   // roles that may read case data.
   router.get('/consultations', authenticate, authorise('cases:read'), auditPatientAccess('consultation_register'), async (req, res) => {
     if (!db) {
-      return res.json([
-        { id: '1', consultation_reference: 'CON-2026-1001', guest_name: 'Anna Brown', doctor_name: 'Vaidya Devan Nair', consultation_date: '2026-05-03', start_time: '10:00', status: 'scheduled' },
-      ]);
+      return res.json(demoStore.list('CONSULTATIONS').map((c) => ({
+        id: c.id,
+        consultation_reference: c.id,
+        guest_name: c.name,
+        doctor_name: c.vaidya_name,
+        consultation_date: String(c.scheduled_at).slice(0, 10),
+        start_time: new Date(c.scheduled_at).toISOString().slice(11, 16),
+        mode: c.mode,
+        status: String(c.status).toLowerCase(),
+      })));
     }
     const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
@@ -812,7 +818,17 @@ function buildRouter(db) {
 
   // ── Occupancy report ───────────────────────────────────────
   router.get('/reports/occupancy', authenticate, authorise('operations:read'), async (req, res) => {
-    if (!db) return res.json({ occupancy_percent: 62, occupied: 31, total: 50 });
+    if (!db) {
+      const rooms = demoStore.list('ROOMS');
+      return res.json({
+        occupancy_percent: demoStore.occupancyRate(),
+        occupied: rooms.filter((r) => r.status === 'OCCUPIED').length,
+        available: rooms.filter((r) => r.status === 'AVAILABLE').length,
+        maintenance: rooms.filter((r) => r.status === 'MAINTENANCE').length,
+        total: rooms.length,
+        revenue_to_date: Math.round(demoStore.revenueToDate()),
+      });
+    }
     try {
       const result = await db.query(`
         SELECT
@@ -853,13 +869,16 @@ function buildRouter(db) {
   // ── Room inventory list ────────────────────────────────────
   router.get('/', authenticate, authorise('operations:read'), async (req, res) => {
     if (!db) {
-      return res.json([
-        { id: '1', room_number: 'C1-101', property_id: '1', category_id: '2', status: 'available', room_facing: 'front', rate_inr: 2500 },
-        { id: '2', room_number: 'C1-102', property_id: '1', category_id: '2', status: 'occupied', room_facing: 'back', rate_inr: 2500 },
-        { id: '3', room_number: 'C2-201', property_id: '2', category_id: '3', status: 'available', room_facing: 'front', rate_inr: 3500 },
-        { id: '4', room_number: 'EK-01', property_id: '3', category_id: '4', status: 'available', room_facing: 'garden', rate_inr: 5000 },
-        { id: '5', room_number: 'NG-03', property_id: '4', category_id: '4', status: 'reserved', room_facing: 'garden', rate_inr: 5000 },
-      ]);
+      return res.json(demoStore.list('ROOMS').map((r) => ({
+        id: r.id,
+        room_number: r.room_number,
+        cluster_name: r.cluster_name,
+        category_name: r.category,
+        status: r.status.toLowerCase(),
+        housekeeping: r.housekeeping,
+        max_occupancy: r.max_occupancy,
+        rate_inr: r.rate_per_day,
+      })));
     }
     try {
       const result = await db.query(`
@@ -966,7 +985,7 @@ function buildRouter(db) {
 
   // Confirm a provisional request after clinical screening.
   router.patch('/bookings/:id/confirm', authenticate, authorise('operations:write'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.confirmBooking(req.params.id, { actor: req.user?.name || 'Demo User' }); return res.status(r.status).json(r.body); }
 
     const client = await db.connect();
     try {
@@ -1021,7 +1040,7 @@ function buildRouter(db) {
   });
 
   router.patch('/bookings/:id/cancel', authenticate, authorise('operations:write'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.cancelBooking(req.params.id, { reason: req.body?.reason, actor: req.user?.name || 'Demo User' }); return res.status(r.status).json(r.body); }
     try {
       const result = await db.query(`
         UPDATE bookings
@@ -1039,7 +1058,7 @@ function buildRouter(db) {
   });
 
   router.post('/bookings/:id/checkin', authenticate, authorise('operations:write'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.checkinBooking(req.params.id, { actor: req.user?.name || 'Demo User' }); return res.status(r.status).json(r.body); }
 
     const client = await db.connect();
     try {
@@ -1075,7 +1094,7 @@ function buildRouter(db) {
   });
 
   router.post('/bookings/:id/checkout', authenticate, authorise('operations:write'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.checkoutBooking(req.params.id, { actor: req.user?.name || 'Demo User' }); return res.status(r.status).json(r.body); }
 
     const client = await db.connect();
     try {

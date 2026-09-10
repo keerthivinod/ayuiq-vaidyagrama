@@ -5,6 +5,7 @@
  */
 
 const express = require('express');
+const demo = require('../demo/handlers');
 const router = express.Router();
 const { authenticate, authorise } = require('../middleware/auth');
 const { auditPatientAccess } = require('../middleware/phi_audit');
@@ -51,7 +52,21 @@ module.exports = function (db) {
 
   // ── GET SINGLE CASE ────────────────────────────────────────
   router.get('/:id', authenticate, authorise('cases:read'), auditPatientAccess('case'), async (req, res) => {
-    if (!db) return res.json(require('../mock_data').CASES[0]);
+    if (!db) {
+      // Return the case actually asked for. Returning CASES[0] regardless
+      // meant every case in the list opened Margaret Sullivan's record.
+      const found = require('../mock_data').CASES.find((c) => c.id === req.params.id);
+      if (!found) return res.status(404).json({ error: 'Case not found' });
+      const store = require('../demo/store');
+      return res.json({
+        ...found,
+        drafts: store.list('DRAFTS').filter((d) => d.case_id === found.id),
+        payments: store.list('PAYMENTS').filter((p) => p.case_id === found.id),
+        consultations: store.list('CONSULTATIONS').filter((c) => c.case_id === found.id),
+        taxi: store.list('TAXI').filter((t) => t.case_id === found.id),
+        timeline: store.list('AUDIT').filter((a) => a.case_id === found.id),
+      });
+    }
     try {
       const [caseData, messages, journey, context, consults, taxi, payments, followups] = await Promise.all([
         db.query(`
@@ -134,7 +149,10 @@ module.exports = function (db) {
   router.patch('/:id/status', authenticate, authorise('cases:write'), async (req, res) => {
     const { status, actor } = req.body;
     if (!status) return res.status(400).json({ error: 'status is required' });
-    if (!db) return res.json({ success: true, status });
+    if (!db) {
+      const r = demo.updateCaseStatus(req.params.id, status, { actor: req.user?.name || 'Demo User' });
+      return res.status(r.status).json(r.body);
+    }
 
     const actorId = actor || req.user?.id || 'SYSTEM';
 

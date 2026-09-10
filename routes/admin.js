@@ -5,6 +5,7 @@
  */
 
 const express = require('express');
+const demo = require('../demo/handlers');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { config } = require('../config');
@@ -30,7 +31,7 @@ module.exports = function (db) {
     const { name, email, phone, role, department, password } = req.body;
     if (!name || !email || !role) return res.status(400).json({ error: 'name, email, role are required' });
     if (!password || password.length < 8) return res.status(400).json({ error: 'password must be at least 8 characters' });
-    if (!db) return res.json({ success: true, id: 'mock-staff' });
+    if (!db) { const r = demo.createStaff(req.body); return res.status(r.status).json(r.body); }
 
     try {
       const hash = await bcrypt.hash(password, config.security.bcrypt_rounds);
@@ -47,7 +48,7 @@ module.exports = function (db) {
 
   router.patch('/staff/:id', authenticate, authorise('staff:write'), async (req, res) => {
     const { name, role, department, is_active, phone } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.updateStaff(req.params.id, req.body); return res.status(r.status).json(r.body); }
 
     const updates = [], params = []; let idx = 1;
     if (name)               { updates.push(`name=$${idx++}`);       params.push(name); }
@@ -144,7 +145,7 @@ module.exports = function (db) {
   });
 
   router.patch('/notifications/:id/read', authenticate, authorise('admin:read'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.markNotificationRead(req.params.id); return res.status(r.status).json(r.body); }
     try {
       await db.query('UPDATE team_notifications SET is_read=TRUE WHERE id=$1', [req.params.id]);
       res.json({ success: true });
@@ -152,7 +153,7 @@ module.exports = function (db) {
   });
 
   router.patch('/notifications/read-all', authenticate, authorise('admin:read'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.markAllNotificationsRead(); return res.status(r.status).json(r.body); }
     const { role } = req.body;
     try {
       const q = role
@@ -178,7 +179,7 @@ module.exports = function (db) {
   router.post('/templates', authenticate, authorise('admin:write'), async (req, res) => {
     const { name, category, subject, body, variables } = req.body;
     if (!name || !body) return res.status(400).json({ error: 'name and body are required' });
-    if (!db) return res.json({ success: true, id: 'mock-template' });
+    if (!db) { const r = demo.createTemplate(req.body); return res.status(r.status).json(r.body); }
     try {
       const r = await db.query(
         'INSERT INTO response_templates (name, category, subject, body, variables, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
@@ -190,7 +191,7 @@ module.exports = function (db) {
 
   router.patch('/templates/:id', authenticate, authorise('admin:write'), async (req, res) => {
     const { name, category, subject, body, is_active } = req.body;
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.updateTemplate(req.params.id, req.body); return res.status(r.status).json(r.body); }
     const updates = [], params = []; let idx = 1;
     if (name)               { updates.push(`name=$${idx++}`);      params.push(name); }
     if (category)           { updates.push(`category=$${idx++}`);  params.push(category); }
@@ -207,7 +208,7 @@ module.exports = function (db) {
   });
 
   router.delete('/templates/:id', authenticate, authorise('admin:write'), async (req, res) => {
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.deleteTemplate(req.params.id); return res.status(r.status).json(r.body); }
     try {
       await db.query("UPDATE response_templates SET is_active=FALSE WHERE id=$1", [req.params.id]);
       res.json({ success: true });
@@ -241,7 +242,7 @@ module.exports = function (db) {
   router.patch('/automations/:id', authenticate, authorise('admin:write'), async (req, res) => {
     const { is_active } = req.body;
     if (is_active === undefined) return res.status(400).json({ error: 'is_active is required' });
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.updateAutomation(req.params.id, req.body); return res.status(r.status).json(r.body); }
     try {
       await db.query('UPDATE automation_rules SET is_active=$1 WHERE id=$2', [is_active, req.params.id]);
       res.json({ success: true });
@@ -288,7 +289,7 @@ module.exports = function (db) {
   router.patch('/settings/:key', authenticate, authorise('admin:write'), async (req, res) => {
     const { value } = req.body;
     if (value === undefined) return res.status(400).json({ error: 'value is required' });
-    if (!db) return res.json({ success: true });
+    if (!db) { const r = demo.updateSetting(req.params.key, req.body.value); return res.status(r.status).json(r.body); }
     try {
       await db.query('UPDATE system_settings SET value=$1, updated_at=NOW() WHERE key=$2', [JSON.stringify(value), req.params.key]);
       res.json({ success: true });
@@ -300,6 +301,7 @@ module.exports = function (db) {
   // ════════════════════════════════════════════════════════════
 
   router.get('/knowledge-base', authenticate, authorise('knowledge_base:read'), (req, res) => {
+    if (!db) return res.json(require('../mock_data').KNOWLEDGE || []);
     try {
       res.json(require('../knowledge_base.json'));
     } catch {

@@ -924,14 +924,16 @@
                             <h3 class="room-name">Room ${room.room_number}</h3>
                             <div class="room-meta">
                                 <span>👤 ${room.max_occupancy} Guests</span>
-                                <span>${room.view_description || room.room_facing + ' facing'}</span>
-                                <span>📍 ${room.property_name}</span>
+                                ${room.view_description ? `<span>${room.view_description}</span>`
+                                  : room.room_facing ? `<span>${room.room_facing} facing</span>` : ''}
+                                ${room.cluster_name || room.property_name
+                                  ? `<span>📍 ${room.cluster_name || room.property_name}</span>` : ''}
                             </div>
-                            <p class="room-description">Comfortable room with all essential amenities for a peaceful stay.</p>
+                            <p class="room-description">${room.description
+                                || 'A simple room in the traditional style — mud and lime walls, natural ventilation, opening onto the gardens.'}</p>
                             <div class="amenities">
-                                <span class="amenity">✓ WiFi</span>
-                                <span class="amenity">✓ AC</span>
-                                <span class="amenity">✓ Attached Bath</span>
+                                ${(room.amenities || ['Attached bath', 'Natural ventilation', 'Daily housekeeping'])
+                                  .map(a => `<span class="amenity">✓ ${a}</span>`).join('')}
                             </div>
                             <div class="room-pricing">
                                 <div class="price">
@@ -1047,6 +1049,11 @@
             const formData = new FormData(form);
             
             const bookingData = {
+                // The room the guest actually chose. This was missing, so the
+                // API rejected every submission with "room_id ... required"
+                // and the page showed a generic "Booking failed" alert. No
+                // booking had ever been possible from this form.
+                room_id: selectedRoom && selectedRoom.id,
                 guest_name: formData.get('guest_name'),
                 guest_email: formData.get('guest_email'),
                 guest_phone: formData.get('guest_phone'),

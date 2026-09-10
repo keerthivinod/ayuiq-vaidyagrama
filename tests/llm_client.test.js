@@ -202,3 +202,100 @@ describe('client construction', () => {
     await expect(llm.probeEmbedding()).resolves.toMatchObject({ ok: false, reason: 'not_configured' });
   });
 });
+
+// ─────────────────────────────────────────────────────────────
+// REASONING MODELS AND THE TOKEN BUDGET
+//
+// A reasoning model emits its reasoning before its answer, and those
+// tokens count against max_tokens. When the budget runs out mid-thought
+// the API returns a successful response carrying finish_reason 'length'
+// and an EMPTY content string.
+//
+// Observed against Claude Sonnet 5 on a 5k-token prompt with the default
+// 1000-token budget: 900 completion tokens, every one of them reasoning,
+// content length zero. Callers saw only "returned an empty response" and
+// had no way to tell the budget was the cause. Draft generation for a
+// patient would have failed the same way on a long reply.
+// ─────────────────────────────────────────────────────────────
+
+describe('a reasoning model that exhausts its budget', () => {
+  /** Builds a client whose completions return the given canned responses. */
+  function withFakeClient(responses) {
+    jest.resetModules();
+    for (const k of AI_ENV_KEYS) delete process.env[k];
+    process.env.OPENROUTER_API_KEY = FAKE_OPENROUTER_KEY;
+
+    const calls = [];
+    jest.doMock('openai', () => ({
+      OpenAI: class {
+        constructor() {
+          this.chat = {
+            completions: {
+              create: (request) => {
+                calls.push(request);
+                return Promise.resolve(responses[calls.length - 1]);
+              },
+            },
+          };
+        }
+      },
+    }));
+
+    return { llm: require('../utils/llm_client'), calls };
+  }
+
+  const emptyOnLength = {
+    choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'thinking...' } }],
+    usage: { prompt_tokens: 5000, completion_tokens: 900 },
+  };
+  const good = (text) => ({
+    choices: [{ finish_reason: 'stop', message: { content: text } }],
+    usage: { prompt_tokens: 5000, completion_tokens: 400 },
+  });
+
+  afterEach(() => { jest.dontMock('openai'); });
+
+  test('retries once with a wider budget instead of failing', async () => {
+    const { llm, calls } = withFakeClient([emptyOnLength, good('The recovered answer.')]);
+
+    await expect(llm.chatComplete({ user: 'hello', maxTokens: 900 }))
+      .resolves.toBe('The recovered answer.');
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0].max_tokens).toBe(900);
+    expect(calls[1].max_tokens).toBeGreaterThan(900);
+  });
+
+  test('the retry preserves the original request', async () => {
+    const { llm, calls } = withFakeClient([emptyOnLength, good('ok')]);
+
+    await llm.chatComplete({
+      system: 'a system prompt', user: 'a question',
+      maxTokens: 900, temperature: 0.3,
+      responseFormat: { type: 'json_object' },
+    });
+
+    expect(calls[1].messages).toEqual(calls[0].messages);
+    expect(calls[1].temperature).toBe(0.3);
+    expect(calls[1].response_format).toEqual({ type: 'json_object' });
+  });
+
+  test('explains the cause when even the wider budget is exhausted', async () => {
+    // The old message — "returned an empty response" — sent whoever was
+    // debugging this towards the provider rather than the budget.
+    const { llm } = withFakeClient([emptyOnLength, emptyOnLength]);
+
+    await expect(llm.chatComplete({ user: 'hello', maxTokens: 900 }))
+      .rejects.toThrow(/entire .* budget without finishing/i);
+  });
+
+  test('does not retry when the response is empty for some other reason', async () => {
+    // Only a budget exhaustion is worth paying for a second call.
+    const { llm, calls } = withFakeClient([
+      { choices: [{ finish_reason: 'content_filter', message: { content: '' } }] },
+    ]);
+
+    await expect(llm.chatComplete({ user: 'hello' })).rejects.toThrow(/content_filter/);
+    expect(calls).toHaveLength(1);
+  });
+});

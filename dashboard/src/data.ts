@@ -1,140 +1,448 @@
-// ============================================================
-// MOCK DATA (used when API is unavailable)
-// ============================================================
+/**
+ * Live data for the console.
+ *
+ * This module used to hold hardcoded fixtures, and thirteen views rendered
+ * them directly — payments, occupancy, taxi, follow-ups and the rest showed
+ * invented patients with a "demo data" banner over the top.
+ *
+ * The exports below are now empty at load and filled by `hydrate()` from
+ * the API. They are declared with `let` rather than `const` deliberately:
+ * ES module imports are live bindings, so every view that already does
+ * `import { PAYMENTS } from './data'` sees the real data the moment
+ * hydration completes, with no change to any renderer.
+ *
+ * Each adapter maps one API row to the shape its view expects. That
+ * mapping lives here, in one place, rather than being spread through the
+ * render functions — so when the console is later pointed at PostgreSQL
+ * instead of the demo dataset, only this file needs to know.
+ */
 
-export const CASES = [
-  { id:'C001', name:'Margaret Sullivan', country:'🇬🇧 UK', city:'London', gender:'Female', condition:'Chronic back pain', status:'new_inquiry', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'WhatsApp', referral_source:'WEBSITE', lastMsg:'2 mins ago', initials:'MS', color:'#8957e5', room_number:null, rate_per_day:null, sla_breached:true },
-  { id:'C002', name:'Rolf Bauer', country:'🇩🇪 DE', city:'Munich', gender:'Male', condition:'Stress & burnout', status:'qualified_inquiry', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'Email', referral_source:'GOOGLE', lastMsg:'14 mins ago', initials:'RB', color:'#1f6feb', room_number:null, rate_per_day:null, sla_breached:false },
-  { id:'C003', name:'Priya Mehta', country:'🇺🇸 US', city:'New York', gender:'Female', condition:'Weight management', status:'awaiting_payment', priority:'HIGH', persona:'CONSULTATION FIRST', channel:'Email', referral_source:'OLD_PATIENT', lastMsg:'1 hr ago', initials:'PM', color:'#d29922', room_number:null, rate_per_day:null, sla_breached:false },
-  { id:'C004', name:'Akira Tanaka', country:'🇯🇵 JP', city:'Tokyo', gender:'Male', condition:'Psoriasis', status:'booking_confirmed', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'WhatsApp', referral_source:'VAIDYA_REFERRAL', lastMsg:'3 hrs ago', initials:'AT', color:'#238636', room_number:'Cottage 5', rate_per_day:6500, sla_breached:false },
-  { id:'C005', name:'Sophie Laurent', country:'🇫🇷 FR', city:'Paris', gender:'Female', condition:'Enquiring about programs', status:'new_inquiry', priority:'MEDIUM', persona:'GENERAL AYURVEDA INTEREST', channel:'Email', referral_source:'SOCIAL_MEDIA', lastMsg:'5 hrs ago', initials:'SL', color:'#da3633', room_number:null, rate_per_day:null, sla_breached:false },
-  { id:'C006', name:'Chen Wei', country:'🇸🇬 SG', city:'Singapore', gender:'Male', condition:'Joint inflammation', status:'consultation_scheduled', priority:'MEDIUM', persona:'CONSULTATION FIRST', channel:'WhatsApp', referral_source:'DIRECT', lastMsg:'8 hrs ago', initials:'CW', color:'#1f6feb', room_number:null, rate_per_day:null, sla_breached:false },
-  { id:'C007', name:'Fatima Al-Rashid', country:'🇦🇪 UAE', city:'Dubai', gender:'Female', condition:'Diabetes management', status:'awaiting_travel_details', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'Email', referral_source:'TRAVEL_OPERATOR', lastMsg:'Yesterday', initials:'FA', color:'#d29922', room_number:'Suite 2', rate_per_day:9000, sla_breached:false },
-  { id:'C008', name:'Carlos Mendoza', country:'🇲🇽 MX', city:'Mexico City', gender:'Male', condition:'Panchakarma interest', status:'new_inquiry', priority:'LOW', persona:'PRICE COMPARISON', channel:'WEBSITE_FORM', referral_source:'WEBSITE', lastMsg:'Yesterday', initials:'CM', color:'#8957e5', room_number:null, rate_per_day:null, sla_breached:true },
-  { id:'C009', name:'Anke Petersen', country:'🇩🇪 DE', city:'Berlin', gender:'Female', condition:'Arthritis', status:'taxi_booked', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'Email', referral_source:'OLD_PATIENT', lastMsg:'2 days ago', initials:'AP', color:'#238636', room_number:'Cottage 3', rate_per_day:6500, sla_breached:false },
-  { id:'C010', name:'James Wright', country:'🇦🇺 AU', city:'Melbourne', gender:'Male', condition:'Chronic fatigue', status:'treatment_stay', priority:'HIGH', persona:'SERIOUS ADMISSION', channel:'WhatsApp', referral_source:'GOOGLE', lastMsg:'3 days ago', initials:'JW', color:'#1f6feb', room_number:'Cottage 8', rate_per_day:6500, sla_breached:false },
-  { id:'C011', name:'Keiko Yamamoto', country:'🇯🇵 JP', city:'Osaka', gender:'Female', condition:'Skin condition', status:'discharged', priority:'MEDIUM', persona:'SERIOUS ADMISSION', channel:'Email', referral_source:'VAIDYA_REFERRAL', lastMsg:'1 week ago', initials:'KY', color:'#d29922', room_number:'Cottage 1', rate_per_day:6500, sla_breached:false },
-  { id:'C012', name:'Maria Torres', country:'🇪🇸 ES', city:'Madrid', gender:'Female', condition:'Rejuvenation', status:'post_discharge_followup', priority:'LOW', persona:'LONG TERM PLANNING', channel:'Email', referral_source:'DIRECT', lastMsg:'2 weeks ago', initials:'MT', color:'#8957e5', room_number:'Suite 1', rate_per_day:9000, sla_breached:false },
-];
+import { endpoints } from './api';
 
-export const DRAFT_APPROVALS = [
-  { id:'D001', caseId:'C001', patient:'Margaret Sullivan', country:'🇬🇧 UK', condition:'Chronic back pain', priority:'HIGH', persona:'SERIOUS ADMISSION', generated:'5 mins ago', draft:`Dear Margaret,\n\nThank you for reaching out to Vaidyagrama Ayurveda Healing Village.\n\nWe understand you are seeking relief from chronic back pain. Our experienced Ayurvedic physicians would be delighted to help.\n\nTo better assist you, please share:\n• Preferred arrival dates\n• Duration of stay\n• Any previous Ayurvedic treatments\n• Medical reports if available\n\nWith warmth,\nVaidyagrama Admissions Team`, tags:['Intake Form Triggered','High Confidence','SLA: Reply Due'] },
-  { id:'D002', caseId:'C002', patient:'Rolf Bauer', country:'🇩🇪 DE', condition:'Stress & burnout', priority:'HIGH', persona:'SERIOUS ADMISSION', generated:'22 mins ago', draft:`Dear Rolf,\n\nWarm greetings from Vaidyagrama!\n\nBurnout and stress are deeply impactful conditions, and Ayurveda offers profound tools for restoration.\n\nWe have availability in April and May, and a stay of 14–21 days is generally recommended.\n\nWith warmth,\nVaidyagrama Admissions Team`, tags:['Qualified Lead','Follow-up #2'] },
-  { id:'D003', caseId:'C005', patient:'Sophie Laurent', country:'🇫🇷 FR', condition:'General inquiry', priority:'MEDIUM', persona:'GENERAL AYURVEDA INTEREST', generated:'3 hrs ago', draft:`Dear Sophie,\n\nThank you for your kind message. Vaidyagrama is an authentic Ayurveda healing village in Coimbatore, South India offering classical Panchakarma treatments and personalised dietary care.\n\nWith warmth,\nVaidyagrama Admissions Team`, tags:['Low Urgency','Informational'] },
-];
+// ── Shapes the views consume ────────────────────────────────
 
-export const PAYMENTS = [
-  { id:'P001', patient:'Akira Tanaka', country:'🇯🇵 JP', amount:'₹45,000', currency:'INR', ref:'UTR892341700891', method:'Wire Transfer', confidence:0.96, detected:'3 hrs ago', status:'DETECTED' },
-  { id:'P002', patient:'Priya Mehta', country:'🇺🇸 US', amount:'₹62,500', currency:'INR', ref:'PMNT-2026-0311-889', method:'Bank Transfer', confidence:0.82, detected:'1 hr ago', status:'DETECTED' },
-  { id:'P003', patient:'Fatima Al-Rashid', country:'🇦🇪 UAE', amount:'$1,200', currency:'USD', ref:'PP-TXN-20260310-4421', method:'PayPal', confidence:0.78, detected:'Yesterday', status:'DETECTED' },
-];
+export interface CaseRow {
+  id: string; name: string; country: string; city: string | null;
+  gender: string | null; condition: string; status: string; priority: string;
+  persona: string; channel: string; referral_source: string; lastMsg: string;
+  initials: string; color: string; room_number: string | null;
+  rate_per_day: number | null; sla_breached: boolean;
+}
 
-export const CONSULTATIONS = [
-  { id:'CON001', name:'Chen Wei', country:'🇸🇬 SG', vaidya:'Dr. Ramesh K.', scheduled:'Mar 15, 2026 · 10:00 AM IST', duration:30, mode:'ZOOM', status:'SCHEDULED', fee:'₹2,000', fee_collected:false, meeting_link:'https://zoom.us/j/123456', notes:'' },
-  { id:'CON002', name:'Akira Tanaka', country:'🇯🇵 JP', vaidya:'Dr. Suresh M.', scheduled:'Mar 5, 2026 · 2:00 PM IST', duration:30, mode:'WHATSAPP_VIDEO', status:'COMPLETED', fee:'₹2,000', fee_collected:true, meeting_link:'', notes:'Psoriasis assessment complete. 21-day stay recommended.' },
-  { id:'CON003', name:'Fatima Al-Rashid', country:'🇦🇪 UAE', vaidya:'Dr. Ramesh K.', scheduled:'Mar 4, 2026 · 11:00 AM IST', duration:30, mode:'GOOGLE_MEET', status:'COMPLETED', fee:'₹2,000', fee_collected:true, meeting_link:'', notes:'28-day Diabetes Care program recommended.' },
-];
+export interface BarDatum { label: string; value: number }
 
-export const TAXI_BOOKINGS = [
-  { id:'T001', patient:'Anke Petersen', country:'🇩🇪 DE', phone:'+49 170 1234567', pickup:'Coimbatore Airport', flight:'LH1234 → AI 9876', arrival:'Mar 14, 2026 · 14:30 IST', driver:'Rajesh Kumar', driverPhone:'+91 98765 43210', status:'booked', fare:'₹1,300 (~$20)', distance:'34 km · ~1 hour' },
-  { id:'T002', patient:'Akira Tanaka', country:'🇯🇵 JP', phone:'+81 90 1234 5678', pickup:'Coimbatore Airport', flight:'SQ528', arrival:'Mar 20, 2026 · 16:15 IST', driver:null, driverPhone:null, status:'requested', fare:'₹1,300 (~$20)', distance:'34 km · ~1 hour' },
-  { id:'T003', patient:'Fatima Al-Rashid', country:'🇦🇪 UAE', phone:'+971 50 123 4567', pickup:'Cochin/Kochi Airport', flight:'EK 528', arrival:'Mar 22, 2026 · 10:00 IST', driver:null, driverPhone:null, status:'requested', fare:'₹5,000 (~$75)', distance:'141 km · ~3-4 hours' },
-];
+export interface JourneyStage {
+  stage: string;
+  entered: string;
+  completed: string | null;
+}
 
-export const OCCUPANCY = [
-  { id:'OC001', name:'James Wright', country:'🇦🇺 AU', room:'Cottage 8', checkIn:'Mar 5, 2026', checkOut:'—', rate:6500, discount:0, days:7, revenue:45500 },
-  { id:'OC002', name:'Keiko Yamamoto', country:'🇯🇵 JP', room:'Cottage 1', checkIn:'Feb 15, 2026', checkOut:'Mar 8, 2026', rate:6500, discount:5, days:21, revenue:129675 },
-  { id:'OC003', name:'Maria Torres', country:'🇪🇸 ES', room:'Suite 1', checkIn:'Feb 1, 2026', checkOut:'Feb 28, 2026', rate:9000, discount:0, days:27, revenue:243000 },
-  { id:'OC004', name:'Anke Petersen', country:'🇩🇪 DE', room:'Cottage 3', checkIn:'Mar 14, 2026', checkOut:'—', rate:6500, discount:0, days:null, revenue:null },
-];
+export interface PatientJourney {
+  patient: string;
+  country: string;
+  caseId: string;
+  currentStage: string;
+  color: string;
+  stages: JourneyStage[];
+}
 
-export const FOLLOWUPS = [
-  { id:'FU001', name:'Keiko Yamamoto', country:'🇯🇵 JP', email:'keiko@example.com', type:'WELFARE_CHECK', scheduled:'Mar 15, 2026', status:'PENDING', content:'Welfare check — discharged 7 days ago', forwarded_to:'' },
-  { id:'FU002', name:'Maria Torres', country:'🇪🇸 ES', email:'maria@example.com', type:'ANNUAL_REMINDER', scheduled:'Feb 1, 2027', status:'PENDING', content:'Annual treatment reminder — last stay Feb 2026', forwarded_to:'' },
-  { id:'FU003', name:'Keiko Yamamoto', country:'🇯🇵 JP', email:'keiko@example.com', type:'MEDICINE_REQUEST', scheduled:'Mar 12, 2026', status:'SENT', content:'Continue herbal medicine prescription', forwarded_to:'Pharmacy / Dr. Suresh M.' },
-];
+export interface StaffMember {
+  id: string; name: string; email: string; phone: string;
+  role: string; department: string; is_active: boolean;
+}
 
-export const STAFF = [
-  { id:'S001', name:'Dr. Ramesh K.', email:'ramesh@vaidyagrama.com', phone:'+91 99999 11111', role:'Medical Director', department:'Medical', is_active:true },
-  { id:'S002', name:'Dr. Suresh M.', email:'suresh@vaidyagrama.com', phone:'+91 99999 22222', role:'Medical Officer', department:'Medical', is_active:true },
-  { id:'S003', name:'Priya Nair', email:'priya@vaidyagrama.com', phone:'+91 99999 33333', role:'Admissions Lead', department:'Admissions', is_active:true },
-  { id:'S004', name:'Lakshmi R.', email:'lakshmi@vaidyagrama.com', phone:'+91 99999 44444', role:'Patient Relations', department:'Admissions', is_active:true },
-  { id:'S005', name:'Rajan P.', email:'rajan@vaidyagrama.com', phone:'+91 99999 55555', role:'Accounts Manager', department:'Accounts', is_active:true },
-  { id:'S006', name:'Sita K.', email:'sita@vaidyagrama.com', phone:'+91 99999 66666', role:'Reception Lead', department:'Reception', is_active:true },
-];
+// ── Live bindings ───────────────────────────────────────────
 
-export const NOTIFICATIONS = [
-  { id:'N001', type:'sla_breach', title:'⚠️ SLA Breach: Carlos Mendoza', body:'No response in 14 hours.', is_read:false, sent_at:'2 hrs ago' },
-  { id:'N002', type:'payment_detected', title:'💳 Payment: Akira Tanaka', body:'₹45,000 wire transfer detected.', is_read:false, sent_at:'3 hrs ago' },
-  { id:'N003', type:'upcoming_arrival', title:'🏥 Arrival tomorrow: Anke Petersen', body:'Flight LH1234, 14:30 IST. Taxi booked.', is_read:false, sent_at:'1 hr ago' },
-  { id:'N004', type:'followup_due', title:'📬 Follow-up due: Keiko Yamamoto', body:'Welfare check email due.', is_read:false, sent_at:'Today' },
-  { id:'N005', type:'consultation_scheduled', title:'🩺 Consultation: Chen Wei', body:'Zoom with Dr. Ramesh K., Mar 15, 10:00 AM.', is_read:true, sent_at:'Yesterday' },
-];
+export let CASES: CaseRow[] = [];
+export let PAYMENTS: Record<string, any>[] = [];
+export let CONSULTATIONS: Record<string, any>[] = [];
+export let TAXI_BOOKINGS: Record<string, any>[] = [];
+export let OCCUPANCY: Record<string, any>[] = [];
+export let FOLLOWUPS: Record<string, any>[] = [];
+export let STAFF: StaffMember[] = [];
+export let TEMPLATES: Record<string, any>[] = [];
+export let AUTOMATIONS: Record<string, any>[] = [];
+export let INTEGRATIONS: Record<string, any>[] = [];
+export let SETTINGS: Record<string, any>[] = [];
+export let AUDIT_LOGS: Record<string, any>[] = [];
+export let KB_ITEMS: Record<string, any>[] = [];
+export let PATIENT_JOURNEYS: PatientJourney[] = [];
 
-export const TEMPLATES = [
-  { id:'TPL001', name:'Initial Inquiry Response', category:'Inquiry', subject:'Welcome to Vaidyagrama', body:'Dear {{patient_name}},\n\nThank you for reaching out to Vaidyagrama...', is_active:true },
-  { id:'TPL002', name:'Post-Booking Info Email', category:'Booking', subject:'Your Upcoming Stay at Vaidyagrama', body:'Dear {{patient_name}},\n\nWe are delighted to confirm your booking...', is_active:true },
-  { id:'TPL003', name:'Post-Discharge Welfare Check', category:'Follow-up', subject:'How Are You Feeling?', body:'Dear {{patient_name}},\n\nWe hope you continue to feel the benefits of your stay...', is_active:true },
-  { id:'TPL004', name:'Annual Treatment Reminder', category:'Follow-up', subject:'Time for Your Annual Renewal?', body:'Dear {{patient_name}},\n\nA year has passed since your last healing stay...', is_active:true },
-  { id:'TPL005', name:'Rate & Advance Info (Internal)', category:'Internal', subject:'Rate and Advance — {{patient_name}}', body:'Patient: {{patient_name}}\nRoom: {{room_number}}\nRate: ₹{{rate_per_day}}/day\nAdvance: ₹{{advance_amount}}...', is_active:true },
-];
-
-export const AUTOMATIONS = [
-  { id:'AUT001', name:'SLA Breach Alert', trigger:'No response within 12 hours', status:true, runs:3, last_run:'2 hrs ago' },
-  { id:'AUT002', name:'Post-Discharge Welfare Email', trigger:'7 days after discharge', status:true, runs:1, last_run:'1 week ago' },
-  { id:'AUT003', name:'Arrival Day Notification', trigger:'1 day before arrival', status:true, runs:5, last_run:'Yesterday' },
-  { id:'AUT004', name:'Payment Detection Alert', trigger:'Payment signal detected', status:true, runs:8, last_run:'3 hrs ago' },
-  { id:'AUT005', name:'Annual Treatment Reminder', trigger:'1 year after discharge', status:true, runs:0, last_run:'Never' },
-  { id:'AUT006', name:'Consultation Reminder', trigger:'30 mins before consultation', status:true, runs:3, last_run:'1 week ago' },
-];
-
-export const INTEGRATIONS = [
-  { id:'INT001', name:'Gmail / Email', icon:'📧', service:'gmail', status:'connected', detail:'healing@punarnava.org', is_active:true },
-  { id:'INT002', name:'WhatsApp Business', icon:'💬', service:'whatsapp', status:'connected', detail:'+91 95855 27525', is_active:true },
-  { id:'INT003', name:'Checkfront Booking', icon:'📅', service:'checkfront', status:'connected', detail:'vaidyagrama.checkfront.com', is_active:true },
-  { id:'INT004', name:'OpenAI (GPT-4o)', icon:'🤖', service:'openai', status:'connected', detail:'gpt-4o model', is_active:true },
-  { id:'INT005', name:'Exotel (Phone/Toll-Free)', icon:'📞', service:'exotel', status:'not_configured', detail:'1800 123 2230', is_active:false },
-  { id:'INT006', name:'PayPal', icon:'💳', service:'paypal', status:'not_configured', detail:'Payment gateway', is_active:false },
-];
-
-export const SETTINGS = [
-  { key:'sla_response_hours', label:'SLA Response Time', value:'12', unit:'hours', description:'Max allowed hours for first reply before SLA breach alert' },
-  { key:'auto_followup_days', label:'Post-Discharge Follow-up', value:'7', unit:'days', description:'Days after discharge to automatically schedule welfare check' },
-  { key:'annual_reminder_enabled', label:'Annual Reminders', value:'true', unit:'', description:'Send annual treatment reminder emails to past patients' },
-  { key:'default_currency', label:'Default Currency', value:'INR', unit:'', description:'Default currency for all payment records' },
-  { key:'taxi_reminder_hours', label:'Taxi Confirmation Reminder', value:'3', unit:'hours before arrival', description:'Send taxi confirmation message to patient this many hours before arrival' },
-];
-
-export const INSIGHTS_DATA = {
-  conditions: [
-    { label:'Back/Joint Pain', value:31 },{ label:'Stress/Burnout', value:24 },
-    { label:'Diabetes Mgmt.', value:18 },{ label:'Psoriasis/Skin', value:14 },{ label:'Weight Mgmt.', value:13 },
-  ],
-  countries: [
-    { label:'United Kingdom', value:22 },{ label:'Germany', value:18 },{ label:'United States', value:17 },
-    { label:'UAE', value:14 },{ label:'Singapore', value:11 },{ label:'France', value:9 },{ label:'Other', value:9 },
-  ],
-  conversionStages: [
-    { label:'Inquiries', count:58, color:'#1f6feb' },{ label:'Qualified', count:34, color:'#8957e5' },
-    { label:'Awaiting Payment', count:19, color:'#d29922' },{ label:'Payment Received', count:11, color:'#238636' },
-    { label:'Booking Confirmed', count:8, color:'#2ea043' },
-  ],
-  referrals: [
-    { label:'Website', value:28 },{ label:'Google', value:22 },{ label:'Old Patient', value:18 },
-    { label:'Vaidya Referral', value:14 },{ label:'Social Media', value:10 },{ label:'Travel Operator', value:6 },
-  ],
-  avgStay: 18.4,
-  avgResponseHrs: 4.2,
-  slaBreaches: 3,
+export let INSIGHTS_DATA: {
+  conditions: BarDatum[];
+  countries: BarDatum[];
+  referrals: BarDatum[];
+  conversionStages: { label: string; count: number; color: string }[];
+  avgStay: number;
+  avgResponseHrs: string;
+  slaBreaches: number;
+} = {
+  conditions: [], countries: [], referrals: [], conversionStages: [],
+  avgStay: 0, avgResponseHrs: '0', slaBreaches: 0,
 };
 
-export const AUDIT_LOGS = [
-  { id:'A001', action:'message_processed', actor:'AI System', actorType:'AI', caseId:'C001', patient:'Margaret Sullivan', details:'SERIOUS ADMISSION / HIGH', time:'2 mins ago', icon:'🤖' },
-  { id:'A002', action:'sla_breach', actor:'System', actorType:'SYSTEM', caseId:'C008', patient:'Carlos Mendoza', details:'No response in 14 hours', time:'2 hrs ago', icon:'⚠️' },
-  { id:'A003', action:'draft_approved', actor:'Admissions Lead', actorType:'STAFF', caseId:'C002', patient:'Rolf Bauer', details:'Draft edited and approved. Learning loop stored.', time:'14 mins ago', icon:'✅' },
-  { id:'A004', action:'payment_detected', actor:'AI System', actorType:'AI', caseId:'C004', patient:'Akira Tanaka', details:'UTR892341700891 · Confidence: 96%', time:'3 hrs ago', icon:'💳' },
-  { id:'A005', action:'consultation_scheduled', actor:'Priya Nair', actorType:'STAFF', caseId:'C006', patient:'Chen Wei', details:'Zoom with Dr. Ramesh K., Mar 15 10:00 AM', time:'4 hrs ago', icon:'🩺' },
-  { id:'A006', action:'taxi_requested', actor:'AI System', actorType:'SYSTEM', caseId:'C009', patient:'Anke Petersen', details:'Coimbatore Airport · Flight LH1234', time:'1 day ago', icon:'🚕' },
-  { id:'A007', action:'discharge', actor:'Medical Team', actorType:'STAFF', caseId:'C011', patient:'Keiko Yamamoto', details:'21-day stay completed', time:'7 days ago', icon:'🏥' },
-  { id:'A008', action:'followup_sent', actor:'System', actorType:'SYSTEM', caseId:'C011', patient:'Keiko Yamamoto', details:'Welfare check email scheduled', time:'Today', icon:'📬' },
+/** True once at least one hydration has completed. */
+export let hydrated = false;
+
+// ── Formatting helpers ──────────────────────────────────────
+
+function relative(iso?: string): string {
+  if (!iso) return '—';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return String(iso);
+
+  const mins = Math.round((Date.now() - then) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
+
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+
+  const days = Math.round(hours / 24);
+  if (days < 14) return `${days} day${days === 1 ? '' : 's'} ago`;
+  return `${Math.round(days / 7)} weeks ago`;
+}
+
+/** "12 Oct 2026", or an em dash when the date is absent. */
+function shortDate(value?: string | null): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** "12 Oct 2026 · 14:30" for scheduled events. */
+function dateTime(value?: string | null): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return `${shortDate(value)} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function toInitials(name?: string): string {
+  return String(name || '?').split(/\s+/).slice(0, 2)
+    .map((w) => w[0] || '').join('').toUpperCase();
+}
+
+const AVATAR_COLOURS = ['#8957e5', '#1f6feb', '#238636', '#d29922', '#da3633', '#0f766e'];
+function colourFor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  return AVATAR_COLOURS[Math.abs(hash) % AVATAR_COLOURS.length];
+}
+
+/** Scales a set of counts to percentages of the largest, for bar widths. */
+function toBars(rows: any[], labelKey: string, countKey = 'count'): BarDatum[] {
+  const max = Math.max(1, ...rows.map((r) => Number(r[countKey]) || 0));
+  return rows.map((r) => ({
+    label: String(r[labelKey] ?? '—').replace(/_/g, ' '),
+    value: Math.round(((Number(r[countKey]) || 0) / max) * 100),
+  }));
+}
+
+// ── Adapters ────────────────────────────────────────────────
+
+function adaptCase(c: any): CaseRow {
+  return {
+    id: c.id,
+    name: c.name,
+    country: c.country ?? '',
+    city: c.city ?? null,
+    gender: c.gender ?? null,
+    condition: c.condition ?? c.health_condition ?? '',
+    status: c.status,
+    priority: c.priority ?? 'MEDIUM',
+    persona: c.persona ?? '',
+    channel: c.channel ?? 'EMAIL',
+    referral_source: c.referral_source ?? '',
+    lastMsg: relative(c.last_message_at ?? c.created_at),
+    initials: c.initials || toInitials(c.name),
+    color: c.color || colourFor(c.name || c.id),
+    room_number: c.room_number ?? null,
+    rate_per_day: c.rate_per_day ?? null,
+    sla_breached: !!c.sla_breached,
+  };
+}
+
+function adaptPayment(p: any) {
+  return {
+    id: p.id,
+    patient: p.patient ?? p.name ?? 'Unknown',
+    country: p.country ?? '',
+    amount: p.amount_display ?? `₹${Number(p.amount || 0).toLocaleString('en-IN')}`,
+    currency: p.currency ?? 'INR',
+    ref: p.ref ?? p.transaction_ref ?? '—',
+    method: p.method ?? p.payment_method ?? 'Unknown',
+    confidence: Number(p.confidence ?? 0),
+    detected: relative(p.detected_at),
+    status: p.status,
+    source: p.source ?? '',
+    verified_by: p.verified_by ?? null,
+  };
+}
+
+function adaptConsultation(c: any) {
+  return {
+    id: c.id,
+    name: c.name,
+    country: c.country ?? '',
+    vaidya: c.vaidya_name ?? 'Unassigned',
+    scheduled: dateTime(c.scheduled_at),
+    duration: c.duration_minutes ?? 30,
+    mode: c.mode ?? 'ZOOM',
+    status: c.status,
+    fee: Number(c.fee) ? `₹${Number(c.fee).toLocaleString('en-IN')}` : 'No charge',
+    fee_collected: !!c.fee_collected,
+    meeting_link: c.meeting_link ?? '',
+    notes: c.notes ?? '',
+  };
+}
+
+function adaptTaxi(t: any) {
+  return {
+    id: t.id,
+    patient: t.patient,
+    country: t.country ?? '',
+    phone: t.phone ?? '—',
+    pickup: t.pickup,
+    flight: t.flight ?? '—',
+    arrival: dateTime(t.arrival_at),
+    driver: t.driver ?? null,
+    driverPhone: t.driver_phone ?? null,
+    status: t.status,
+    fare: t.fare_display ?? `₹${Number(t.fare || 0).toLocaleString('en-IN')}`,
+    distance: t.distance ?? '',
+  };
+}
+
+function adaptOccupancy(o: any) {
+  const gross = (o.days || 0) * (o.rate_per_day || 0);
+  const net = Math.round(gross * (1 - (o.discount_percent || 0) / 100));
+  return {
+    id: o.id,
+    name: o.name,
+    country: o.country ?? '',
+    room: o.room_number,
+    checkIn: shortDate(o.check_in),
+    checkOut: o.check_out ? shortDate(o.check_out) : '—',
+    rate: o.rate_per_day,
+    discount: o.discount_percent ?? 0,
+    days: o.days ?? null,
+    // Nothing is earned from a guest who has not arrived, so an upcoming
+    // stay contributes no revenue rather than its full projected value.
+    revenue: o.status === 'ARRIVING' ? null : net,
+    status: o.status,
+  };
+}
+
+function adaptFollowup(f: any) {
+  return {
+    id: f.id,
+    name: f.name,
+    country: f.country ?? '',
+    email: f.email ?? '',
+    type: f.followup_type,
+    scheduled: shortDate(f.scheduled_date),
+    status: f.status,
+    content: f.content ?? '',
+    forwarded_to: f.forwarded_to ?? '',
+  };
+}
+
+function adaptStaff(s: any): StaffMember {
+  return {
+    id: s.id,
+    name: s.name,
+    email: s.email,
+    phone: s.phone ?? '—',
+    role: s.role_label ?? s.role,
+    department: String(s.department ?? '').replace(/^./, (c: string) => c.toUpperCase()),
+    is_active: s.is_active !== false,
+  };
+}
+
+function adaptAutomation(a: any) {
+  return {
+    id: a.id,
+    name: a.name,
+    trigger: a.trigger_event ?? '',
+    status: a.is_active !== false,
+    runs: a.run_count ?? 0,
+    last_run: a.last_run_at ? relative(a.last_run_at) : 'Never',
+  };
+}
+
+function adaptIntegration(i: any) {
+  const detail =
+    i.config?.email || i.config?.phone || i.config?.model ||
+    i.config?.toll_free || i.config?.note || '';
+  return {
+    id: i.id,
+    name: i.service_name,
+    icon: i.icon ?? '🔌',
+    service: String(i.service_name ?? '').toLowerCase(),
+    status: i.status ?? (i.is_active ? 'connected' : 'not_configured'),
+    detail,
+    is_active: i.is_active !== false,
+  };
+}
+
+function adaptAudit(a: any) {
+  return {
+    id: a.id,
+    action: a.action_type,
+    actor: a.actor,
+    actorType: a.actor_type ?? 'SYSTEM',
+    caseId: a.case_id ?? '—',
+    patient: a.patient ?? '—',
+    // Older rows stored details as a JSON blob; newer ones write a sentence.
+    details: typeof a.details === 'string' && !a.details.startsWith('{')
+      ? a.details
+      : summariseJson(a.details),
+    time: relative(a.created_at),
+    icon: a.icon ?? '•',
+  };
+}
+
+function summariseJson(raw: unknown): string {
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== 'object') return String(raw ?? '');
+    return Object.entries(obj).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join(' · ');
+  } catch {
+    return String(raw ?? '');
+  }
+}
+
+const KB_CATEGORY_ICONS: Record<string, string> = {
+  About: '🏡', Programmes: '🎓', Accommodation: '🏠', Travel: '✈️',
+  Treatment: '💊', Food: '🍲', Admission: '📋', Visa: '🛂', Family: '👨‍👩‍👧',
+};
+
+function adaptKnowledge(k: any) {
+  return {
+    icon: KB_CATEGORY_ICONS[k.category] ?? '📄',
+    title: k.question,
+    desc: k.answer,
+    category: k.category,
+    updated: `Used ${k.usage_count ?? 0} times in replies`,
+  };
+}
+
+// ── Patient journey, derived from case status ───────────────
+//
+// The journey view previously rendered six hardcoded patients with
+// hardcoded March dates. It is now derived from the real case list, so a
+// case that moves shows up here, and a case that does not exist does not.
+
+const JOURNEY_ORDER = [
+  'inquiry', 'admission_evaluation', 'consultation_scheduled', 'consultation_completed',
+  'booking', 'travel_preparation', 'airport_pickup', 'arrival', 'orientation',
+  'treatment_stay', 'discharge', 'post_discharge_followup',
 ];
+
+const STATUS_TO_STAGE: Record<string, string> = {
+  new_inquiry: 'inquiry',
+  qualified_inquiry: 'admission_evaluation',
+  consultation_scheduled: 'consultation_scheduled',
+  consultation_completed: 'consultation_completed',
+  awaiting_payment: 'booking',
+  payment_received: 'booking',
+  booking_confirmed: 'booking',
+  awaiting_travel_details: 'travel_preparation',
+  taxi_booked: 'airport_pickup',
+  arrived: 'arrival',
+  treatment_stay: 'treatment_stay',
+  discharged: 'discharge',
+  post_discharge_followup: 'post_discharge_followup',
+};
+
+function buildJourney(c: any): PatientJourney {
+  const currentStage = STATUS_TO_STAGE[c.status] ?? 'inquiry';
+  const currentIndex = JOURNEY_ORDER.indexOf(currentStage);
+  const started = shortDate(c.created_at);
+  const latest = shortDate(c.last_message_at ?? c.created_at);
+
+  const stages = JOURNEY_ORDER.slice(0, currentIndex + 1).map((stage, i) => ({
+    stage,
+    entered: i === 0 ? started : latest,
+    // Everything before the current stage is behind them; the current one
+    // is still open.
+    completed: i < currentIndex ? latest : null,
+  }));
+
+  return {
+    patient: c.name,
+    country: c.country ?? '',
+    caseId: c.id,
+    currentStage,
+    color: c.color || colourFor(c.name || c.id),
+    stages,
+  };
+}
+
+// ── Hydration ───────────────────────────────────────────────
+
+const FUNNEL_COLOURS = ['#1f6feb', '#8957e5', '#6e40c9', '#d29922', '#238636', '#2ea043'];
+
+/**
+ * Loads every collection the console renders.
+ *
+ * Settled rather than awaited as a group: one failing endpoint should
+ * leave the other twelve views populated, not blank the whole console.
+ * Failures are returned so the caller can surface them.
+ */
+export async function hydrate(): Promise<string[]> {
+  const failures: string[] = [];
+
+  const load = async <T>(label: string, fn: () => Promise<T>, apply: (data: T) => void) => {
+    try {
+      apply(await fn());
+    } catch (err) {
+      failures.push(label);
+      // eslint-disable-next-line no-console
+      console.warn(`[data] ${label} failed to load`, err);
+    }
+  };
+
+  await Promise.all([
+    load('cases', () => endpoints.cases(), (rows: any) => { CASES = (rows || []).map(adaptCase); }),
+    load('payments', () => endpoints.payments(), (rows: any) => { PAYMENTS = (rows || []).map(adaptPayment); }),
+    load('consultations', () => endpoints.consultations(), (rows: any) => { CONSULTATIONS = (rows || []).map(adaptConsultation); }),
+    load('transfers', () => endpoints.taxi(), (rows: any) => { TAXI_BOOKINGS = (rows || []).map(adaptTaxi); }),
+    load('occupancy', () => endpoints.occupancy(), (rows: any) => { OCCUPANCY = (rows || []).map(adaptOccupancy); }),
+    load('follow-ups', () => endpoints.followups(), (rows: any) => { FOLLOWUPS = (rows || []).map(adaptFollowup); }),
+    load('staff', () => endpoints.staff(), (rows: any) => { STAFF = (rows || []).map(adaptStaff); }),
+    load('templates', () => endpoints.templates(), (rows: any) => { TEMPLATES = rows || []; }),
+    load('automations', () => endpoints.automations(), (rows: any) => { AUTOMATIONS = (rows || []).map(adaptAutomation); }),
+    load('integrations', () => endpoints.integrations(), (rows: any) => { INTEGRATIONS = (rows || []).map(adaptIntegration); }),
+    load('settings', () => endpoints.settings(), (rows: any) => { SETTINGS = rows || []; }),
+    load('audit log', () => endpoints.auditLogs(), (rows: any) => { AUDIT_LOGS = (rows || []).map(adaptAudit); }),
+    load('knowledge base', () => endpoints.knowledgeBase(), (rows: any) => {
+      KB_ITEMS = (Array.isArray(rows) ? rows : []).map(adaptKnowledge);
+    }),
+    load('insights', () => endpoints.insights(), (data: any) => {
+      INSIGHTS_DATA = {
+        conditions: toBars(data.conditions || [], 'health_condition'),
+        countries: toBars(data.countries || [], 'country'),
+        referrals: toBars(data.referral_sources || [], 'referral_source'),
+        conversionStages: (data.conversion_stages || []).map((s: any, i: number) => ({
+          label: s.label ?? String(s.status ?? '').replace(/_/g, ' '),
+          count: s.count,
+          color: FUNNEL_COLOURS[i % FUNNEL_COLOURS.length],
+        })),
+        avgStay: data.average_stay_days ?? 0,
+        avgResponseHrs: String(data.avg_response_hours ?? '0'),
+        slaBreaches: data.sla_breaches ?? 0,
+      };
+    }),
+  ]);
+
+  // Derived last: it reads the cases loaded above.
+  PATIENT_JOURNEYS = CASES.length
+    ? CASES.filter((c) => c.status !== 'closed').slice(0, 8).map(buildJourney)
+    : [];
+
+  hydrated = true;
+  return failures;
+}

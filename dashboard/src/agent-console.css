@@ -1,0 +1,496 @@
+/* ============================================================
+   LIVE AGENT CONSOLE
+
+   The screen where the agent's reasoning is shown rather than
+   summarised. Two columns on a wide screen: the message stays
+   put on the left while the trace scrolls on the right, so the
+   input that produced a result is always visible beside it.
+   ============================================================ */
+
+.nav-badge.live {
+  background: #1a7f37;
+  color: #fff;
+  letter-spacing: 0.04em;
+  font-size: 9px;
+}
+
+.agent-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 400px) 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.agent-input-panel,
+.agent-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+}
+
+.agent-input-panel {
+  position: sticky;
+  top: 16px;
+}
+
+.agent-panel + .agent-panel {
+  margin-top: 16px;
+}
+
+.agent-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.agent-panel-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.agent-hint,
+.agent-empty {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0 0 14px;
+}
+
+/* ── Scenario picker ──────────────────────────────────────── */
+
+.agent-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.agent-scenario {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 11px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.agent-scenario:hover {
+  border-color: #1f6feb;
+}
+
+/* Messages the agent must refuse. Marking them makes the point of the
+   screen legible before anyone has clicked anything. */
+.agent-scenario.risky {
+  border-color: rgba(218, 54, 51, 0.45);
+  background: rgba(218, 54, 51, 0.12);
+  color: #ff9492;
+}
+
+.agent-scenario.selected {
+  background: #1f6feb;
+  border-color: #1f6feb;
+  color: #fff;
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.agent-form-row .setting-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-textarea {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  resize: vertical;
+}
+
+.agent-expect {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-style: italic;
+  min-height: 16px;
+}
+
+/* ── Output ───────────────────────────────────────────────── */
+
+.agent-output {
+  min-height: 320px;
+}
+
+.agent-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 320px;
+  padding: 40px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.agent-placeholder-icon {
+  font-size: 34px;
+  opacity: 0.5;
+}
+
+.agent-spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--border);
+  border-top-color: #1f6feb;
+  border-radius: 50%;
+  animation: agent-spin 0.8s linear infinite;
+}
+
+@keyframes agent-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-spinner { animation-duration: 3s; }
+}
+
+.agent-result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.agent-result-grid .agent-panel {
+  margin-top: 0;
+}
+
+.agent-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.agent-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.agent-facts span {
+  color: var(--text-secondary);
+}
+
+.agent-facts strong {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.agent-summary {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.agent-translation {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.agent-translation p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.agent-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+/* An intent that stops autonomy outright should read as a stop, not a tag. */
+.agent-chip.blocked {
+  background: rgba(218, 54, 51, 0.16);
+  border-color: rgba(218, 54, 51, 0.5);
+  color: #ff9492;
+  font-weight: 600;
+}
+
+.agent-kb {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-kb:last-child {
+  border-bottom: none;
+}
+
+.agent-kb-q {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.agent-kb-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+/* ── The draft ────────────────────────────────────────────── */
+
+.agent-draft-panel {
+  border-left: 3px solid #1f6feb;
+}
+
+.agent-draft {
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+/* ── The decision ─────────────────────────────────────────── */
+
+.agent-decision {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.agent-score {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.agent-score span {
+  font-size: 15px;
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.agent-tier {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.agent-action {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  flex: 1;
+  min-width: 180px;
+}
+
+.agent-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.agent-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.agent-bar-label {
+  width: 140px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.agent-bar-track {
+  flex: 1;
+  height: 7px;
+  background: var(--bg-surface);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.agent-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1f6feb, #8957e5);
+}
+
+.agent-bar-value {
+  width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-reasons {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.agent-reasons li {
+  margin-bottom: 3px;
+}
+
+.agent-note {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  background: rgba(210, 153, 34, 0.12);
+  border: 1px solid rgba(210, 153, 34, 0.4);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #e3b341;
+}
+
+.agent-emergency,
+.agent-warning {
+  padding: 13px 15px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 16px;
+  background: rgba(218, 54, 51, 0.14);
+  border: 1px solid rgba(218, 54, 51, 0.45);
+  color: #ff9492;
+}
+
+.agent-warning {
+  background: rgba(210, 153, 34, 0.12);
+  border-color: rgba(210, 153, 34, 0.4);
+  color: #e3b341;
+}
+
+/* ── Timing ───────────────────────────────────────────────── */
+
+.agent-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.agent-stage {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  gap: 10px;
+  font-size: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-stage:last-child {
+  border-bottom: none;
+}
+
+.agent-stage-name {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.agent-stage-model {
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.agent-stage-ms {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.agent-total {
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* ── Ask / briefing ───────────────────────────────────────── */
+
+.agent-extra {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.agent-extra .agent-panel {
+  margin-top: 0;
+}
+
+.agent-answer {
+  margin-top: 14px;
+}
+
+.agent-answer-body {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 13px 15px;
+  background: var(--bg-surface);
+  border-radius: 8px;
+}
+
+.agent-answer-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 7px;
+}
+
+@media (max-width: 1100px) {
+  .agent-layout { grid-template-columns: 1fr; }
+  .agent-input-panel { position: static; }
+}
+
+/* Clinical urgency outranks lead quality, and has to look like it. */
+.badge-critical {
+  background: rgba(218, 54, 51, 0.2);
+  color: #ff9492;
+  border: 1px solid rgba(218, 54, 51, 0.55);
+  font-weight: 700;
+}

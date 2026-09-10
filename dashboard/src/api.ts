@@ -318,6 +318,52 @@ export const endpoints = {
   rejectDraft:   (id: string, reason?: string) =>
     api.post<{ success: boolean }>(`/drafts/${id}/reject`, { reason }),
 
+  // ── Views wired up for the operational console ────────────
+  payments:      () => api.get<Record<string, unknown>[]>('/payments'),
+  verifyPayment: (id: string) => api.post<{ success: boolean }>(`/payments/${id}/verify`, {}),
+
+  consultations: () => api.get<Record<string, unknown>[]>('/operations/consultations'),
+  taxi:          () => api.get<Record<string, unknown>[]>('/operations/taxi'),
+  assignDriver:  (id: string, driver_name: string, driver_phone: string) =>
+    api.patch<{ success: boolean }>(`/operations/taxi/${id}`, { driver_name, driver_phone }),
+
+  occupancy:       () => api.get<Record<string, unknown>[]>('/operations/occupancy'),
+  occupancyReport: () => api.get<Record<string, unknown>>('/operations/occupancy/report'),
+
+  followups:      () => api.get<Record<string, unknown>[]>('/operations/followups'),
+  sendFollowup:   (id: string) =>
+    api.patch<{ success: boolean }>(`/operations/followups/${id}`, { status: 'SENT' }),
+
+  staff:         () => api.get<Record<string, unknown>[]>('/admin/staff'),
+  templates:     () => api.get<Record<string, unknown>[]>('/admin/templates'),
+  automations:   () => api.get<Record<string, unknown>[]>('/admin/automations'),
+  toggleAutomation: (id: string, is_active: boolean) =>
+    api.patch<{ success: boolean }>(`/admin/automations/${id}`, { is_active }),
+  integrations:  () => api.get<Record<string, unknown>[]>('/admin/integrations'),
+  settings:      () => api.get<Record<string, unknown>[]>('/admin/settings'),
+  saveSetting:   (key: string, value: string) =>
+    api.patch<{ success: boolean }>(`/admin/settings/${key}`, { value }),
+  auditLogs:     () => api.get<Record<string, unknown>[]>('/admin/audit-logs'),
+  insights:      () => api.get<Record<string, any>>('/admin/insights'),
+  knowledgeBase: () => api.get<Record<string, unknown>[]>('/admin/knowledge-base'),
+
+  rooms:         () => api.get<Record<string, unknown>[]>('/roomsys/'),
+  bookings:      () => api.get<Record<string, unknown>[]>('/roomsys/bookings'),
+  roomsReport:   () => api.get<Record<string, unknown>>('/roomsys/reports/occupancy'),
+  confirmBooking: (id: string) =>
+    api.patch<{ success: boolean }>(`/roomsys/bookings/${id}/confirm`, {}),
+
+  // ── Live Agent Console ────────────────────────────────────
+  agentScenarios: () => api.get<Record<string, any>[]>('/agent/scenarios'),
+  agentSimulate:  (body: Record<string, unknown>) =>
+    api.post<Record<string, any>>('/agent/simulate', body),
+  agentAsk:       (question: string) =>
+    api.post<{ question: string; answer: string; ms: number; model: string }>('/agent/ask', { question }),
+  agentBriefing:  () =>
+    api.get<{ briefing: string; generated_at: string; ms: number; model: string }>('/agent/briefing'),
+
+  demoReset:     () => api.post<{ success: boolean; message: string }>('/demo/reset', {}),
+
   notifications: () => api.get<Record<string, unknown>[]>('/admin/notifications'),
   markNotificationRead: (id: string) =>
     api.patch<{ success: boolean }>(`/admin/notifications/${id}/read`),

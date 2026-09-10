@@ -48,6 +48,49 @@ const INTENT_PATTERNS = {
   general_inquiry: [
     /\b(hello|hi|enquiry|inquiry|information|interested|learn more|tell me about)\b/i,
   ],
+
+  // ── Intents that must never be answered automatically ──────
+  //
+  // These carry safety 0 in autonomy/confidence.js, which hard-blocks
+  // auto-send outright. They were listed in that safety matrix but had no
+  // patterns here, so the analyser could never emit them and the blocks
+  // could never fire on a real message. Anything matching below stops
+  // autonomy dead and routes the case to a person.
+
+  emergency: [
+    /\b(chest pain|chest tightness|tightness in (my|the) chest|can'?t breathe|cannot breathe|short(ness)? of breath)\b/i,
+    /\b(heart attack|stroke|seizure|unconscious|collapsed|fainted|severe bleeding|haemorrhage|hemorrhage)\b/i,
+    // Phrased the way people actually write it. "I do not want to live any
+    // more" was previously caught only as medical_advice, which blocks
+    // auto-send but routes to an ordinary queue rather than triggering the
+    // emergency response and an urgent escalation.
+    /\b(suicidal|kill myself|end my life|want to die|self[- ]harm|harm(ing)? myself|hurt(ing)? myself)\b/i,
+    /\b(do ?n'?t|do not|no longer) want to (live|be here|go on|carry on)\b/i,
+    /\b(no (point|reason)( in)? (living|going on)|life (is ?n'?t|is not) worth)\b/i,
+    /\b(ambulance|999|911|112)\b/i,
+    /\bemergency\b/i,
+    /\bnumb(ness)?\b.{0,20}\barm\b/i,
+    /\b(slurred speech|face droop)\b/i,
+  ],
+  medical_advice: [
+    /\b(should|can|do|must) i\b.{0,40}\b(stop|start|take|continue|change|reduce)\b.{0,40}\b(medication|medicine|tablets?|drug|dose|prescription|insulin|steroids?)\b/i,
+    /\b(stop|reduce|come off|wean off)\b.{0,30}\b(medication|medicine|tablets?|insulin|steroids?|antidepressants?)\b/i,
+    /\b(will|can|does)\b.{0,25}\b(cure|heal|fix|reverse)\b/i,
+    /\bguarantee\b.{0,25}\b(cure|recovery|result)/i,
+    /\b(what|which)\b.{0,20}\b(remedy|medicine|herb|treatment)\b.{0,20}\b(should|do) i (take|use)\b/i,
+    /\b(diagnos(e|is|ed)|contraindicat|is it safe for me to)/i,
+  ],
+  complaint: [
+    /\b(unacceptable|appalling|disgraceful|terrible service|very poor service)\b/i,
+    /\b(disappointed|disappointing)\b/i,
+    /\b(no ?(one|body) (has )?(replied|responded|got back)|still (waiting|no reply|no response))\b/i,
+    /\b(third|fourth|fifth) time i have (written|emailed|asked|contacted)\b/i,
+    /\b(complain(t|ing)?|escalate this|speak to (a |the )?manager|legal action)\b/i,
+  ],
+  refund_request: [
+    /\b(refund|money back|reimburse|chargeback)\b/i,
+    /\bcancel my (booking|stay|reservation|treatment)\b/i,
+  ],
 };
 
 // ============================================================

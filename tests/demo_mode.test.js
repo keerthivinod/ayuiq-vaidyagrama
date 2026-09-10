@@ -1,0 +1,323 @@
+/**
+ * Demo mode.
+ *
+ * Demo mode used to be read-only: every write endpoint returned
+ * `{ success: true }` and changed nothing, so approving a draft left it in
+ * the queue and confirming a booking freed no room. These tests hold the
+ * demo to the same behaviour as the database path — the actions have to
+ * have consequences, and the consequences have to be visible on the other
+ * screens.
+ *
+ * The booking-overlap test matters most: the PostgreSQL path relies on an
+ * `EXCLUDE USING gist` constraint for that guarantee, and demo mode has no
+ * database to enforce it, so the check has to be right in JavaScript or
+ * the demo will happily double-book a room in front of a customer.
+ */
+
+'use strict';
+
+const store = require('../demo/store');
+const demo = require('../demo/handlers');
+const mock = require('../mock_data');
+
+const iso = (offset) =>
+  new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+beforeEach(() => store.reset());
+
+describe('mock_data reflects live store state', () => {
+  test('a mutation through the store is visible through mock_data', () => {
+    store.update('CASES', 'C001', { status: 'qualified_inquiry' });
+    expect(mock.CASES.find((c) => c.id === 'C001').status).toBe('qualified_inquiry');
+  });
+
+  test('the link survives a reset', () => {
+    // mock_data exposes getters rather than the array instances, because
+    // reset() rebinds the collections. Re-exporting the arrays directly
+    // would leave every route reading a detached copy after a reset.
+    store.update('CASES', 'C001', { status: 'discharged' });
+    store.reset();
+    expect(mock.CASES.find((c) => c.id === 'C001').status).toBe('new_inquiry');
+  });
+
+  test('occupancy totals are derived, not stored', () => {
+    const before = mock.OCCUPANCY_REPORT.total_patient_days;
+    store.insert('OCCUPANCY', {
+      id: 'OC-TEST', name: 'Test Guest', room_number: 'Standard 5',
+      check_in: iso(-3), check_out: null, rate_per_day: 4500,
+      discount_percent: 0, days: 3, status: 'IN_HOUSE',
+    });
+    expect(mock.OCCUPANCY_REPORT.total_patient_days).toBe(before + 3);
+  });
+});
+
+describe('approving a draft has consequences', () => {
+  test('the draft leaves the queue and the case advances', () => {
+    const draft = mock.DRAFTS.find((d) => d.id === 'D001');
+    const before = store.find('CASES', draft.case_id);
+    expect(before.status).toBe('new_inquiry');
+    expect(before.first_response_at).toBeNull();
+
+    const result = demo.approveDraft('D001', { actor: 'Priya Nair' });
+
+    expect(result.status).toBe(200);
+    expect(result.body.delivered).toBe(true);
+    expect(store.find('DRAFTS', 'D001').status).toBe('SENT');
+
+    const after = store.find('CASES', draft.case_id);
+    expect(after.status).toBe('qualified_inquiry');
+    expect(after.first_response_at).not.toBeNull();
+    expect(after.sla_breached).toBe(false);
+  });
+
+  test('an edit is recorded so the learning loop can use it', () => {
+    const result = demo.approveDraft('D002', {
+      editedContent: 'A shorter reply written by a member of staff.',
+      actor: 'Priya Nair',
+    });
+    expect(result.body.was_edited).toBe(true);
+    expect(store.find('DRAFTS', 'D002').final_content).toMatch(/written by a member of staff/);
+  });
+
+  test('every approval writes an audit entry naming the actor', () => {
+    const before = mock.AUDIT.length;
+    demo.approveDraft('D001', { actor: 'Priya Nair' });
+    expect(mock.AUDIT.length).toBe(before + 1);
+    expect(mock.AUDIT[0].actor).toBe('Priya Nair');
+    expect(mock.AUDIT[0].action_type).toBe('draft_approved');
+  });
+
+  test('a rejection leaves the patient visibly still waiting', () => {
+    // The failure this guards against is a rejection that quietly closes
+    // the loop: the draft is gone, nobody is assigned, and the patient
+    // never hears back.
+    const before = mock.NOTIFICATIONS.length;
+    demo.rejectDraft('D003', { reason: 'Tone is wrong', actor: 'Priya Nair' });
+
+    expect(store.find('DRAFTS', 'D003').status).toBe('REJECTED');
+    expect(mock.NOTIFICATIONS.length).toBe(before + 1);
+    expect(mock.NOTIFICATIONS[0].notification_type).toBe('draft_rejected');
+    expect(mock.NOTIFICATIONS[0].priority).toBe('HIGH');
+  });
+
+  test('approving an unknown draft is a 404, not a silent success', () => {
+    expect(demo.approveDraft('NOPE').status).toBe(404);
+  });
+});
+
+describe('room availability', () => {
+  test('a room under maintenance is never offered', () => {
+    const offered = demo.searchAvailability({ check_in: iso(10), check_out: iso(17) }).body.rooms;
+    const maintenance = store.list('ROOMS').filter((r) => r.status === 'MAINTENANCE');
+
+    expect(maintenance.length).toBeGreaterThan(0);
+    for (const room of maintenance) {
+      expect(offered.some((r) => r.room_number === room.room_number)).toBe(false);
+    }
+  });
+
+  test('a room occupied by an in-house patient is not offered', () => {
+    const inHouse = store.list('OCCUPANCY').find((o) => o.status === 'IN_HOUSE');
+    const offered = demo.searchAvailability({ check_in: iso(1), check_out: iso(5) }).body.rooms;
+    expect(offered.some((r) => r.room_number === inHouse.room_number)).toBe(false);
+  });
+
+  test('party size is respected', () => {
+    const offered = demo.searchAvailability({
+      check_in: iso(40), check_out: iso(50), adults: 3,
+    }).body.rooms;
+    expect(offered.length).toBeGreaterThan(0);
+    for (const room of offered) expect(room.max_occupancy).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('booking a room', () => {
+  const guest = {
+    guest_name: 'Elena Fischer',
+    guest_email: 'elena@example.de',
+    guest_country: 'Germany',
+    adults: 1,
+  };
+
+  function book(roomId, checkIn, checkOut, reference = 'VG-TEST-1') {
+    return demo.createBooking(
+      { ...guest, room_id: roomId, check_in_date: checkIn, check_out_date: checkOut },
+      reference
+    );
+  }
+
+  test('a website booking lands as provisional, never confirmed', () => {
+    // A Panchakarma stay is a clinical admission. An anonymous web form
+    // must not commit inventory before a physician has screened the
+    // patient for suitability.
+    const room = demo.searchAvailability({ check_in: iso(30), check_out: iso(44) }).body.rooms[0];
+    const result = book(room.id, iso(30), iso(44));
+
+    expect(result.status).toBe(200);
+    expect(result.body.status).toBe('provisional');
+    expect(store.list('BOOKINGS')[0].status).toBe('provisional');
+  });
+
+  test('the request also enters the admissions queue as a case', () => {
+    // Filing it only in the booking table is how web requests go
+    // unanswered: nobody working the admissions queue would ever see it.
+    const room = demo.searchAvailability({ check_in: iso(30), check_out: iso(44) }).body.rooms[0];
+    book(room.id, iso(30), iso(44));
+
+    const kase = mock.CASES.find((c) => c.name === 'Elena Fischer');
+    expect(kase).toBeDefined();
+    expect(kase.status).toBe('new_inquiry');
+    expect(kase.channel).toBe('WEBSITE_FORM');
+  });
+
+  test('an overlapping booking for the same room is refused', () => {
+    const room = demo.searchAvailability({ check_in: iso(30), check_out: iso(44) }).body.rooms[0];
+    expect(book(room.id, iso(30), iso(44), 'VG-A').status).toBe(200);
+
+    // Overlaps the middle of the existing stay.
+    expect(book(room.id, iso(35), iso(40), 'VG-B').status).toBe(409);
+    // Overlaps the front edge.
+    expect(book(room.id, iso(25), iso(32), 'VG-C').status).toBe(409);
+    // Overlaps the back edge.
+    expect(book(room.id, iso(42), iso(50), 'VG-D').status).toBe(409);
+  });
+
+  test('a booking starting the day another ends is allowed', () => {
+    // Half-open intervals: a guest leaving on the 14th frees the room for
+    // a guest arriving on the 14th. Treating the range as closed would
+    // block a legitimate same-day turnover on every room.
+    const room = demo.searchAvailability({ check_in: iso(30), check_out: iso(44) }).body.rooms[0];
+    expect(book(room.id, iso(30), iso(44), 'VG-A').status).toBe(200);
+    expect(book(room.id, iso(44), iso(50), 'VG-E').status).toBe(200);
+  });
+
+  test('a cancelled booking releases the dates', () => {
+    const room = demo.searchAvailability({ check_in: iso(30), check_out: iso(44) }).body.rooms[0];
+    book(room.id, iso(30), iso(44), 'VG-A');
+    demo.cancelBooking('VG-A', { reason: 'Patient postponed' });
+    expect(book(room.id, iso(30), iso(44), 'VG-F').status).toBe(200);
+  });
+});
+
+describe('the reception lifecycle', () => {
+  function bookedRoom() {
+    const room = demo.searchAvailability({ check_in: iso(2), check_out: iso(9) }).body.rooms[0];
+    demo.createBooking({
+      room_id: room.id, check_in_date: iso(2), check_out_date: iso(9),
+      guest_name: 'Elena Fischer', guest_email: 'elena@example.de', adults: 1,
+    }, 'VG-LIFE');
+    return room;
+  }
+
+  test('check-in requires a confirmed booking', () => {
+    bookedRoom();
+    expect(demo.checkinBooking('VG-LIFE').status).toBe(409);
+
+    demo.confirmBooking('VG-LIFE', { actor: 'Sita K.' });
+    expect(demo.checkinBooking('VG-LIFE', { actor: 'Sita K.' }).status).toBe(200);
+  });
+
+  test('check-in puts the guest in the occupancy register and takes the room', () => {
+    const room = bookedRoom();
+    demo.confirmBooking('VG-LIFE');
+    demo.checkinBooking('VG-LIFE');
+
+    expect(mock.OCCUPANCY.some((o) => o.name === 'Elena Fischer' && o.status === 'IN_HOUSE')).toBe(true);
+    expect(store.findRoom(room.room_number).status).toBe('OCCUPIED');
+  });
+
+  test('checkout leaves billing pending rather than closing the stay', () => {
+    // Marking a stay complete before the bill is reconciled loses revenue
+    // quietly, so checkout stops at checkout_pending.
+    const room = bookedRoom();
+    demo.confirmBooking('VG-LIFE');
+    demo.checkinBooking('VG-LIFE');
+    const result = demo.checkoutBooking('VG-LIFE');
+
+    expect(result.body.status).toBe('checkout_pending');
+    expect(store.findRoom(room.room_number).status).toBe('AVAILABLE');
+    expect(store.findRoom(room.room_number).housekeeping).toBe('DIRTY');
+  });
+
+  test('a cancelled booking cannot be confirmed', () => {
+    bookedRoom();
+    demo.cancelBooking('VG-LIFE', { reason: 'Changed plans' });
+    expect(demo.confirmBooking('VG-LIFE').status).toBe(409);
+  });
+});
+
+describe('payments', () => {
+  test('verifying a payment advances the case and alerts admissions', () => {
+    const payment = mock.PAYMENTS.find((p) => p.status === 'DETECTED');
+    const notifications = mock.NOTIFICATIONS.length;
+
+    const result = demo.verifyPayment(payment.id, { actor: 'Rajan P.' });
+
+    expect(result.status).toBe(200);
+    expect(store.find('PAYMENTS', payment.id).status).toBe('VERIFIED');
+    expect(store.find('PAYMENTS', payment.id).verified_by).toBe('Rajan P.');
+    expect(store.find('CASES', payment.case_id).status).toBe('payment_received');
+    expect(mock.NOTIFICATIONS.length).toBe(notifications + 1);
+  });
+});
+
+describe('airport transfers', () => {
+  test('assigning a driver moves the transfer from requested to booked', () => {
+    // Reception's complaint about the old system: a named driver against a
+    // booking still showing "requested", so nobody knew if it was arranged.
+    const requested = mock.TAXI.find((t) => t.status === 'requested');
+    const result = demo.updateTaxi(requested.id, {
+      driver_name: 'Suresh Babu', driver_phone: '+91 98765 11111',
+    }, { actor: 'Sita K.' });
+
+    expect(result.status).toBe(200);
+    expect(store.find('TAXI', requested.id).status).toBe('booked');
+    expect(store.find('TAXI', requested.id).driver).toBe('Suresh Babu');
+  });
+});
+
+describe('demo dates are the dates a person in the hospital would name', () => {
+  const dataset = require('../demo/dataset');
+
+  // `toISOString().slice(0, 10)` on a local midnight returns the previous
+  // day in every timezone ahead of UTC — including India, where this
+  // hospital is. Every date in the seed came out one day early: the guest
+  // "arriving tomorrow" showed today's date, and stays were a night short.
+  test('date(0) is today in local time', () => {
+    expect(dataset.date(0)).toBe(new Date().toLocaleDateString('en-CA'));
+  });
+
+  test('offsets move by whole days in both directions', () => {
+    const day = 86400000;
+    const asDate = (iso) => new Date(`${iso}T00:00:00Z`).getTime();
+
+    expect(asDate(dataset.date(1)) - asDate(dataset.date(0))).toBe(day);
+    expect(asDate(dataset.date(0)) - asDate(dataset.date(-1))).toBe(day);
+    expect(asDate(dataset.date(30)) - asDate(dataset.date(0))).toBe(30 * day);
+  });
+
+  test('a scheduled time keeps its local wall-clock hour', () => {
+    // 14:30 has to mean 14:30 where the hospital is, not 09:00 UTC shown
+    // to Indian staff.
+    const iso = dataset.at(1, 14, 30);
+    const local = new Date(iso);
+    expect(local.getHours()).toBe(14);
+    expect(local.getMinutes()).toBe(30);
+  });
+
+  test('the arriving guest, their room and their transfer agree on the date', () => {
+    // The mismatch this guards against was found by the agent reading its
+    // own demo data and reporting a one-day discrepancy between the
+    // occupancy register and the airport transfer.
+    const arriving = mock.OCCUPANCY.find((o) => o.status === 'ARRIVING');
+    expect(arriving).toBeDefined();
+
+    const kase = mock.CASES.find((c) => c.name === arriving.name);
+    expect(kase.arrival_request_date).toBe(arriving.check_in);
+
+    const transfer = mock.TAXI.find((t) => t.patient === arriving.name);
+    expect(transfer.arrival_at.slice(0, 10)).toBe(
+      new Date(`${arriving.check_in}T12:00:00`).toLocaleDateString('en-CA')
+    );
+  });
+});

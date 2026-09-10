@@ -7,9 +7,11 @@ import {
   CASES, PAYMENTS, CONSULTATIONS, TAXI_BOOKINGS,
   OCCUPANCY, FOLLOWUPS, STAFF, TEMPLATES, AUTOMATIONS,
   INTEGRATIONS, SETTINGS, INSIGHTS_DATA, AUDIT_LOGS,
+  KB_ITEMS, PATIENT_JOURNEYS, hydrate,
 } from './data';
 import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
 import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
+import { renderAgentConsole } from './agent-console';
 
 // ============================================================
 // LIVE DATA
@@ -86,6 +88,7 @@ function avatarColour(seed: string): string {
 // ============================================================
 
 const VIEW_TITLES: Record<string, string> = {
+  agent:'Live Agent Console',
   dashboard:'Dashboard', cases:'Case Management', approvals:'AI Draft Approvals',
   payments:'Payment Monitoring', journey:'Patient Journey', consultations:'Consultation Management',
   taxi:'Taxi Coordination', occupancy:'Occupancy & Revenue', followups:'Post-Discharge Follow-ups',
@@ -103,6 +106,7 @@ export function navigateTo(view: string) {
   if (titleEl) titleEl.textContent = VIEW_TITLES[view] || view;
   // Render the target view
   const renders: Record<string, () => void> = {
+    agent: () => { void renderAgentConsole(); },
     dashboard: renderDashboard, cases: () => renderCases(), approvals: renderApprovals,
     payments: renderPayments, journey: renderJourney, consultations: renderConsultations,
     taxi: renderTaxi, occupancy: renderOccupancy, followups: renderFollowups,
@@ -537,8 +541,20 @@ function renderPayments() {
     </div>`).join('');
 }
 
-(window as any).verifyPayment = (id: string) => toast(`Payment ${id} verified. Case status → payment_received.`);
-(window as any).rejectPayment = (id: string) => toast(`Payment ${id} flagged for review.`, 'warning');
+(window as any).verifyPayment = async (id: string) => {
+  // Previously a toast and nothing else: the payment stayed unverified and
+  // the case never advanced, while the screen said otherwise.
+  try {
+    await endpoints.verifyPayment(id);
+    toast('Payment verified. The case has moved to payment received.');
+    await refreshAndRender('payments');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
+
+(window as any).rejectPayment = (id: string) =>
+  toast(`Payment ${id} flagged. An accounts colleague will reconcile it manually.`, 'warning');
 
 // ============================================================
 // PATIENT JOURNEY
@@ -557,14 +573,6 @@ const JOURNEY_ICONS: Record<string,string> = {
   orientation:'🧭', treatment_stay:'🧘', discharge:'🏠', post_discharge_followup:'📬',
 };
 
-const PATIENT_JOURNEYS = [
-  { patient:'Akira Tanaka', country:'🇯🇵 JP', caseId:'C004', currentStage:'travel_preparation', color:'#238636', stages:[{stage:'inquiry',entered:'Feb 28',completed:'Feb 28'},{stage:'admission_evaluation',entered:'Mar 1',completed:'Mar 3'},{stage:'consultation_scheduled',entered:'Mar 3',completed:'Mar 3'},{stage:'consultation_completed',entered:'Mar 3',completed:'Mar 4'},{stage:'booking',entered:'Mar 3',completed:'Mar 8'},{stage:'travel_preparation',entered:'Mar 8',completed:null}] },
-  { patient:'Fatima Al-Rashid', country:'🇦🇪 UAE', caseId:'C007', currentStage:'travel_preparation', color:'#d29922', stages:[{stage:'inquiry',entered:'Mar 2',completed:'Mar 2'},{stage:'consultation_scheduled',entered:'Mar 3',completed:'Mar 4'},{stage:'consultation_completed',entered:'Mar 4',completed:'Mar 5'},{stage:'booking',entered:'Mar 5',completed:'Mar 9'},{stage:'travel_preparation',entered:'Mar 9',completed:null}] },
-  { patient:'Anke Petersen', country:'🇩🇪 DE', caseId:'C009', currentStage:'airport_pickup', color:'#238636', stages:[{stage:'inquiry',entered:'Feb 20',completed:'Feb 20'},{stage:'booking',entered:'Feb 24',completed:'Feb 28'},{stage:'travel_preparation',entered:'Feb 28',completed:'Mar 8'},{stage:'airport_pickup',entered:'Mar 12',completed:null}] },
-  { patient:'James Wright', country:'🇦🇺 AU', caseId:'C010', currentStage:'treatment_stay', color:'#1f6feb', stages:[{stage:'inquiry',entered:'Feb 10',completed:'Feb 10'},{stage:'booking',entered:'Feb 14',completed:'Feb 18'},{stage:'travel_preparation',entered:'Feb 18',completed:'Mar 1'},{stage:'airport_pickup',entered:'Mar 5',completed:'Mar 5'},{stage:'arrival',entered:'Mar 5',completed:'Mar 5'},{stage:'orientation',entered:'Mar 6',completed:'Mar 6'},{stage:'treatment_stay',entered:'Mar 6',completed:null}] },
-  { patient:'Keiko Yamamoto', country:'🇯🇵 JP', caseId:'C011', currentStage:'post_discharge_followup', color:'#d29922', stages:[{stage:'inquiry',entered:'Feb 1',completed:'Feb 1'},{stage:'booking',entered:'Feb 5',completed:'Feb 10'},{stage:'arrival',entered:'Feb 15',completed:'Feb 15'},{stage:'treatment_stay',entered:'Feb 15',completed:'Mar 8'},{stage:'discharge',entered:'Mar 8',completed:'Mar 8'},{stage:'post_discharge_followup',entered:'Mar 15',completed:null}] },
-  { patient:'Margaret Sullivan', country:'🇬🇧 UK', caseId:'C001', currentStage:'inquiry', color:'#8957e5', stages:[{stage:'inquiry',entered:'Mar 12',completed:null}] },
-];
 
 function renderJourney() {
   const container = document.getElementById('journey-content')!;
@@ -682,9 +690,31 @@ function renderTaxi() {
     </div>`).join('')}</div>`;
 }
 
-(window as any).assignDriver = (id: string) => toast(`Driver assignment opened for taxi #${id} (Demo)`);
-(window as any).dispatchTaxi = (id: string) => toast(`🚕 Taxi #${id} dispatched!`);
-(window as any).confirmArrival = (_id: string) => toast(`✅ Patient picked up. Status → patient_arrived.`);
+(window as any).assignDriver = async (id: string) => {
+  const name = window.prompt('Driver name');
+  if (!name) return;
+  const phone = window.prompt('Driver mobile number') || '';
+  try {
+    await endpoints.assignDriver(id, name, phone);
+    toast(`${name} assigned. Reception has been notified and the transfer is now booked.`);
+    await refreshAndRender('taxi');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
+
+(window as any).dispatchTaxi = async (id: string) => {
+  try {
+    await endpoints.assignDriver(id, '', '');
+    toast('Transfer dispatched.');
+    await refreshAndRender('taxi');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
+
+(window as any).confirmArrival = (_id: string) =>
+  toast('Arrival is confirmed at reception on check-in.', 'warning');
 
 // ============================================================
 // OCCUPANCY & REVENUE
@@ -757,7 +787,15 @@ function renderFollowups() {
     </table>`;
 }
 
-(window as any).sendFollowup = (id: string) => toast(`Follow-up ${id} queued for sending.`);
+(window as any).sendFollowup = async (id: string) => {
+  try {
+    await endpoints.sendFollowup(id);
+    toast('Follow-up sent and recorded against the patient.');
+    await refreshAndRender('followups');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
 document.getElementById('new-followup-btn')?.addEventListener('click', () => { toast('Manual follow-up creation — connect API to enable.', 'warning'); });
 
 // ============================================================
@@ -800,16 +838,6 @@ function renderInsights() {
 // KNOWLEDGE BASE
 // ============================================================
 
-const KB_ITEMS = [
-  { icon:'🏡', title:'About Vaidyagrama', desc:'NABH-accredited, 40+ acres, Coimbatore, Tamil Nadu–Kerala border.', updated:'Updated 2 days ago' },
-  { icon:'💊', title:'Treatments & Therapies', desc:'Full Panchakarma list — Abhyanga, Sirodhara, Virechana, Nasya, Vasti and 18 more.', updated:'Updated 1 week ago' },
-  { icon:'🏥', title:'Conditions Treated', desc:'Back pain, arthritis, psoriasis, diabetes, stress, weight, sciatica, skin, neurological, cancer support.', updated:'Updated 3 days ago' },
-  { icon:'📋', title:'Admission Policies', desc:'What to bring, clothing etiquette, diet rules, items not allowed, international traveller extras.', updated:'Updated 3 days ago' },
-  { icon:'❓', title:'FAQ — Patients', desc:'45 frequently asked questions about treatments, conditions, and Ayurveda.', updated:'Updated 5 days ago' },
-  { icon:'📅', title:'Consultation Process', desc:'Free 15-min chat, paid 30-min session. Online via Zoom/Meet/WhatsApp/Skype.', updated:'Updated 1 week ago' },
-  { icon:'✈️', title:'Travel Information', desc:'Airports (Coimbatore 34km ₹1,300 · Kochi 141km ₹5,000), visa info (medical visa required), weather.', updated:'Updated 3 days ago' },
-  { icon:'🎓', title:'Programs & Retreats', desc:'Ayurveda Stay, Summer Retreat, Wellness Retreat, Diabetes Care, Stay+Work, Paricharaka.', updated:'Updated 1 week ago' },
-];
 
 function renderKnowledge() {
   document.getElementById('knowledge-content')!.innerHTML = `
@@ -876,7 +904,15 @@ function renderAutomations() {
     </div>`;
 }
 
-(window as any).toggleAutomation = (id: string, active: boolean) => toast(`Automation ${id} ${active ? 'enabled' : 'disabled'}.`);
+(window as any).toggleAutomation = async (id: string, active: boolean) => {
+  try {
+    await endpoints.toggleAutomation(id, active);
+    toast(`Automation ${active ? 'enabled' : 'disabled'}.`);
+    await refreshAndRender('automations');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
 
 // ============================================================
 // STAFF
@@ -992,7 +1028,15 @@ function renderSettings() {
     </div>`;
 }
 
-(window as any).saveSetting = (key: string, val: string|boolean) => toast(`Setting "${key}" updated to "${val}".`);
+(window as any).saveSetting = async (key: string, val: string | boolean) => {
+  try {
+    await endpoints.saveSetting(key, String(val));
+    toast(`Saved. "${key}" is now ${val}.`);
+    await refreshAndRender('settings');
+  } catch (err) {
+    toast(describeError(err), 'error');
+  }
+};
 
 // ============================================================
 // CASE DETAIL MODAL
@@ -1099,21 +1143,10 @@ document.getElementById('case-modal')?.addEventListener('click', (e) => { if (e.
 // clinical or financial data. Remove a view's entry as it is wired up.
 // ============================================================
 
-const UNCONNECTED_VIEWS: Record<string, { container: string; label: string }> = {
-  payments:      { container: 'payments-list',     label: 'Payment monitoring' },
-  journey:       { container: 'journey-container',  label: 'Patient journey' },
-  consultations: { container: 'consultations-list', label: 'Consultation management' },
-  taxi:          { container: 'taxi-list',          label: 'Taxi coordination' },
-  occupancy:     { container: 'occupancy-container', label: 'Occupancy and revenue' },
-  followups:     { container: 'followups-list',     label: 'Post-discharge follow-ups' },
-  insights:      { container: 'insights-container', label: 'Operational analytics' },
-  knowledge:     { container: 'knowledge-list',     label: 'Knowledge base' },
-  templates:     { container: 'templates-list',     label: 'Response templates' },
-  automations:   { container: 'automations-list',   label: 'Automations' },
-  staff:         { container: 'staff-list',         label: 'Staff management' },
-  integrations:  { container: 'integrations-list',  label: 'Integrations' },
-  audit:         { container: 'audit-list',         label: 'Audit log' },
-};
+// Empty: every view now reads from the API. The mechanism stays in place
+// so that anything added later which is not yet wired up says so on the
+// screen, rather than quietly showing invented numbers.
+const UNCONNECTED_VIEWS: Record<string, { container: string; label: string }> = {};
 
 function markUnconnected(view: string) {
   const spec = UNCONNECTED_VIEWS[view];
@@ -1133,8 +1166,36 @@ function markUnconnected(view: string) {
 // log — to anyone who opened the page, with no sign-in of any kind.
 // ============================================================
 
+/**
+ * Re-fetches every collection and re-renders one view.
+ *
+ * Called after any write, so the consequences of an action are visible
+ * immediately rather than at the next 60-second poll — and so a failed
+ * write cannot leave the screen showing a state the server disagrees with.
+ */
+async function refreshAndRender(view: string) {
+  await hydrate();
+  const renders: Record<string, () => void> = {
+    dashboard: renderDashboard, cases: () => renderCases(), payments: renderPayments,
+    journey: renderJourney, consultations: renderConsultations, taxi: renderTaxi,
+    occupancy: renderOccupancy, followups: renderFollowups, insights: renderInsights,
+    knowledge: renderKnowledge, templates: renderTemplates, automations: renderAutomations,
+    staff: renderStaff, integrations: renderIntegrations, audit: () => renderAuditLog(),
+    settings: renderSettings,
+  };
+  renders[view]?.();
+}
+
 async function startConsole() {
   renderUserBadge(document.getElementById('user-badge'));
+
+  // Load every collection before the first render. A view that opens
+  // before its data arrives would otherwise render an empty table and look
+  // broken rather than loading.
+  const failures = await hydrate();
+  if (failures.length) {
+    toast(`Could not load: ${failures.join(', ')}. Other views are unaffected.`, 'error');
+  }
 
   await Promise.all([
     renderDashboard(),
@@ -1146,11 +1207,11 @@ async function startConsole() {
 
   // Poll the supervision surface so an escalation raised while a
   // coordinator is looking at another view still reaches them.
-  window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      renderDashboard();
-      loadNotifications();
-    }
+  window.setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    await hydrate();
+    renderDashboard();
+    loadNotifications();
   }, 60_000);
 }
 

@@ -47,6 +47,15 @@ const app = express();
 let db = null;
 
 async function connectDB() {
+  // Demo mode is explicit rather than accidental. Without it, a DATABASE_URL
+  // pointing at a PostgreSQL that is not running costs a five-second
+  // connection timeout on every start before falling back — long enough to
+  // look broken when someone is watching.
+  if (config.app.demo_mode) {
+    logger.warn('DEMO MODE — serving the in-memory demo dataset. No data is persisted.');
+    return;
+  }
+
   if (!config.database.url) {
     logger.warn('DATABASE_URL not configured — running in MOCK MODE (no data persisted)');
     return;
@@ -261,6 +270,11 @@ function mountRoutes() {
   // ── Central Brain — AI analytics & knowledge engine ─────────
   app.use(`${prefix}/brain`,      apiLimiter, require('./routes/brain')(db));
 
+  // ── Live Agent Console ──────────────────────────────────────
+  // Runs the real understanding → classification → grounding → drafting →
+  // autonomy pipeline on a message typed in now, and returns every stage.
+  app.use(`${prefix}/agent`, apiLimiter, require('./routes/agent')(db));
+
   // ── Dashboard V2 Analytics ──────────────────────────────────
   // ── Dashboard routes (temporary disabled)
   // app.use(`${prefix}/dashboard`, apiLimiter, require('./routes/dashboard')(db));
@@ -272,15 +286,27 @@ function mountRoutes() {
   app.get(`${prefix}/dashboard/stats`, apiLimiter, async (req, res) => {
     if (!db) {
       const mock = require('./mock_data');
+      const demoStore = require('./demo/store');
+      const closed = ['closed', 'discharged', 'post_discharge_followup'];
+      const open = mock.CASES.filter((c) => !closed.includes(c.status));
+
+      // Arrivals inside the next three days, matching the SQL path's window.
+      const today = new Date().toISOString().slice(0, 10);
+      const horizon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+
       return res.json({
-        high_priority: mock.CASES.filter(c => c.priority === 'HIGH').length,
-        medium_priority: mock.CASES.filter(c => c.priority === 'MEDIUM').length,
-        pending_approvals: mock.DRAFTS.length,
-        sla_breaches: mock.CASES.filter(c => c.sla_breached).length,
-        upcoming_arrivals: 2,
-        unread_notifications: mock.NOTIFICATIONS.filter(n => !n.is_read).length,
-        active_patients: mock.CASES.filter(c => c.status === 'treatment_stay').length,
-        pending_followups: mock.FOLLOWUPS ? mock.FOLLOWUPS.filter(f => f.status === 'PENDING').length : 0,
+        high_priority: open.filter((c) => c.priority === 'HIGH').length,
+        medium_priority: open.filter((c) => c.priority === 'MEDIUM').length,
+        pending_approvals: mock.DRAFTS.filter((d) => d.status === 'PENDING').length,
+        sla_breaches: mock.CASES.filter((c) => c.sla_breached).length,
+        upcoming_arrivals: mock.CASES.filter(
+          (c) => c.arrival_request_date >= today && c.arrival_request_date <= horizon
+        ).length,
+        unread_notifications: mock.NOTIFICATIONS.filter((n) => !n.is_read).length,
+        active_patients: mock.OCCUPANCY.filter((o) => o.status === 'IN_HOUSE').length,
+        pending_followups: mock.FOLLOWUPS.filter((f) => f.status === 'PENDING').length,
+        occupancy_percent: demoStore.occupancyRate(),
+        revenue_to_date: Math.round(demoStore.revenueToDate()),
       });
     }
     try {
@@ -335,6 +361,91 @@ function mountRoutes() {
   // ── Deep Health Check (for ops dashboards + uptime monitors) ─
   const { deepHealthHandler } = require('./monitoring/health');
   app.get(`${prefix}/health/deep`, (req, res) => deepHealthHandler(req, res, db));
+
+  // ── Demo controls ───────────────────────────────────────────
+  // Only mounted when there is no database, so these can never touch
+  // patient data or appear on a production deployment.
+  if (!db) {
+    const demoStore = require('./demo/store');
+
+    app.get(`${prefix}/demo/status`, (req, res) => {
+      res.json({
+        demo_mode: true,
+        message: 'In-memory dataset. Nothing is persisted; restart or reset to restore it.',
+        counts: Object.fromEntries(
+          Object.entries(demoStore.collections).map(([name, value]) => [
+            name.toLowerCase(),
+            Array.isArray(value) ? value.length : 1,
+          ])
+        ),
+        occupancy_percent: demoStore.occupancyRate(),
+        login: {
+          email: config.auth.mock_admin_email,
+          hint: 'Password is MOCK_ADMIN_PASSWORD from the environment.',
+        },
+      });
+    });
+
+    // Restores the seed. Lets a demo be re-run from a clean slate without
+    // restarting the process.
+    app.post(`${prefix}/demo/reset`, (req, res) => {
+      demoStore.reset();
+      logger.info('Demo dataset reset to seed');
+      res.json({ success: true, message: 'Demo data restored to its starting state.' });
+    });
+  }
+
+  // ── Static hosting ──────────────────────────────────────────
+  // The booking page and the staff console were never served by this
+  // process: both existed on disk with no route to reach them.
+  const path = require('path');
+  const publicDir = path.join(__dirname, 'public');
+  const dashboardDist = path.join(__dirname, 'dashboard', 'dist');
+
+  // ── Legacy static pages ─────────────────────────────────────
+  //
+  // `book.html` and `admin_rooms.html` are single-file pages that carry
+  // their behaviour in one inline <script> and a dozen inline onclick
+  // handlers. The application's script-src is 'self', which blocks both,
+  // so these pages rendered but did nothing at all when clicked.
+  //
+  // The exception is scoped to these two paths rather than relaxed
+  // globally: the API and the staff console contain no inline script and
+  // keep the strict policy. Removing this exception means rewriting both
+  // pages to use addEventListener — worth doing, and tracked as debt.
+  function allowInlineScripts(req, res, next) {
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: https:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+      ].join('; ')
+    );
+    next();
+  }
+
+  app.use('/public', allowInlineScripts, express.static(publicDir));
+  app.get('/book', allowInlineScripts, (req, res) => res.sendFile(path.join(publicDir, 'book.html')));
+  app.get('/rooms-admin', allowInlineScripts, (req, res) => res.sendFile(path.join(publicDir, 'admin_rooms.html')));
+
+  if (require('fs').existsSync(dashboardDist)) {
+    app.use(express.static(dashboardDist));
+    // SPA fallback. Scoped to GET requests that are not API calls, so a
+    // mistyped API path still returns a JSON 404 rather than HTML.
+    app.get(/^\/(?!api\/).*/, (req, res, next) => {
+      if (req.method !== 'GET') return next();
+      res.sendFile(path.join(dashboardDist, 'index.html'), (err) => err && next());
+    });
+  } else {
+    logger.warn('Dashboard build not found — run `npm run build:dashboard`', { expected: dashboardDist });
+  }
 
   // Must be last
   app.use(notFoundHandler);
@@ -469,13 +580,22 @@ async function start() {
   }
 
   const server = app.listen(config.app.port, () => {
+    const base = `http://localhost:${config.app.port}`;
     logger.info(`${BRAND.name} v${BRAND.version} started`, {
       port: config.app.port,
       env: config.app.env,
-      mode: db ? 'live' : 'mock',
+      mode: db ? 'live' : (config.app.demo_mode ? 'demo' : 'mock'),
       hospital: config.hospital.name,
       api_prefix: `/api/${config.app.api_version}`,
     });
+    if (!db) {
+      logger.info('Demo endpoints ready', {
+        staff_console: base + '/',
+        patient_booking: base + '/book',
+        api_health: base + `/api/${config.app.api_version}/health`,
+        sign_in_as: config.auth.mock_admin_email,
+      });
+    }
   });
 
   // ── Phase 8: Real-Time WebSocket server ─────────────────────

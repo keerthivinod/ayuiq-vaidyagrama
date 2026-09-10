@@ -17,9 +17,21 @@ const helmetMiddleware = helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
+      // The console and the booking page load their typefaces from Google
+      // Fonts. Without these two origins the stylesheet is blocked and both
+      // pages silently fall back to the system font — the policy was
+      // correct in spirit but had never been checked against the pages it
+      // protects.
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
       scriptSrc: ["'self'"],
       imgSrc: ["'self'", 'data:', 'https:'],
+      // Same-origin API only. Named explicitly rather than inherited from
+      // defaultSrc so a future change to defaultSrc cannot widen it.
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
     },
   },
   crossOriginEmbedderPolicy: false, // Allow dashboard embedding

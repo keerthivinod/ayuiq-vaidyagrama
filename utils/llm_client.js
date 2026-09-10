@@ -145,6 +145,21 @@ function describeProviders() {
 // logging so individual modules do not re-implement it.
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * Ceiling for the retry that widens the token budget when a reasoning
+ * model exhausts it before writing anything. High enough for a long
+ * clinical reply plus its reasoning; low enough that a runaway prompt
+ * cannot spend without limit.
+ */
+const REASONING_RETRY_CEILING = 8000;
+
+/** The first choice of a completion, or null if the response is malformed. */
+function firstChoice(response) {
+  return response && response.choices && response.choices[0] && response.choices[0].message
+    ? response.choices[0]
+    : null;
+}
+
 async function chatComplete(opts) {
   const {
     system,
@@ -168,22 +183,62 @@ async function chatComplete(opts) {
     { role: 'user', content: user },
   ];
 
+  const budget = maxTokens === undefined ? config.ai.max_tokens : maxTokens;
+
   const request = {
     model,
     messages: msgs,
     temperature: temperature === undefined ? config.ai.temperature : temperature,
-    max_tokens:  maxTokens   === undefined ? config.ai.max_tokens   : maxTokens,
+    max_tokens: budget,
   };
   if (responseFormat) request.response_format = responseFormat;
 
-  const response = await client.chat.completions.create(request);
+  let response = await client.chat.completions.create(request);
+  let choice = firstChoice(response);
+  let content = choice ? choice.message.content : null;
 
-  const content = response.choices && response.choices[0] && response.choices[0].message
-    ? response.choices[0].message.content
-    : null;
+  // ── Reasoning models can spend the whole budget thinking ────
+  //
+  // A reasoning model emits its reasoning first, and those tokens count
+  // against max_tokens. When the budget runs out mid-thought the API
+  // returns finish_reason 'length' with an EMPTY content string — a
+  // successful HTTP call carrying no answer.
+  //
+  // Observed on a 5k-token prompt with the default 1000-token budget:
+  // 900 completion tokens, all of them reasoning, content length 0. Every
+  // caller then saw "returned an empty response" and had no way to know
+  // the cause was the budget rather than the provider.
+  //
+  // Retry once with more room. Doubling is enough in practice, and the
+  // cap stops a pathological prompt from spending without limit.
+  if (!content && choice && choice.finish_reason === 'length') {
+    const widened = Math.min(budget * 3, REASONING_RETRY_CEILING);
+
+    if (widened > budget) {
+      logger.warn('Model spent its whole token budget reasoning — retrying with more room', {
+        model,
+        purpose,
+        original_max_tokens: budget,
+        retry_max_tokens: widened,
+        reasoning_tokens: (choice.message && choice.message.reasoning || '').length || undefined,
+      });
+
+      response = await client.chat.completions.create({ ...request, max_tokens: widened });
+      choice = firstChoice(response);
+      content = choice ? choice.message.content : null;
+    }
+  }
 
   if (!content) {
-    throw new Error(config.ai.chat_provider + ' returned an empty response');
+    const reason = choice && choice.finish_reason;
+    throw new Error(
+      reason === 'length'
+        ? `${config.ai.chat_provider} returned no content: the model used its entire ` +
+          `${REASONING_RETRY_CEILING}-token budget without finishing. Shorten the prompt ` +
+          'or raise maxTokens.'
+        : `${config.ai.chat_provider} returned an empty response` +
+          (reason ? ` (finish_reason: ${reason})` : '')
+    );
   }
 
   try {

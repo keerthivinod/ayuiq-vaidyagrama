@@ -1,0 +1,463 @@
+/**
+ * AyuIQ — Demo-mode write handlers
+ *
+ * The behaviour behind every button when no database is attached.
+ *
+ * These are deliberately not stubs. A demo where "Approve & Send" returns
+ * `{ success: true }` and leaves the draft in the queue teaches the viewer
+ * that nothing works. Each handler here does what the PostgreSQL path
+ * does — changes the record, advances the case, writes an audit line and
+ * raises a notification — so the consequences show up on the other screens.
+ *
+ * Route handlers call these from their `if (!db)` branch; the SQL path is
+ * untouched.
+ */
+
+'use strict';
+
+const store = require('./store');
+
+const nowIso = () => new Date().toISOString();
+
+/** Case status progression once a reply actually goes out. */
+const STATUS_AFTER_REPLY = {
+  new_inquiry: 'qualified_inquiry',
+  qualified_inquiry: 'qualified_inquiry',
+};
+
+// ── Drafts ──────────────────────────────────────────────────
+
+/**
+ * Approves a draft and "delivers" it.
+ *
+ * Reports `delivered` separately from `success` for the same reason the
+ * database path does: approval and delivery are different events, and the
+ * bug this codebase shipped with was marking the SLA met on approval while
+ * sending nothing.
+ */
+function approveDraft(id, { editedContent, actor = 'Demo User' } = {}) {
+  const draft = store.find('DRAFTS', id);
+  if (!draft) return { status: 404, body: { error: 'Draft not found' } };
+
+  const wasEdited = !!(editedContent && editedContent !== draft.ai_generated_content);
+  const finalContent = editedContent || draft.ai_generated_content;
+  const kase = store.find('CASES', draft.case_id);
+
+  store.update('DRAFTS', id, {
+    status: 'SENT',
+    final_content: finalContent,
+    was_edited: wasEdited,
+    approved_by: actor,
+    approved_at: nowIso(),
+    sent_at: nowIso(),
+    sent_by: 'STAFF_APPROVED',
+  });
+
+  if (kase) {
+    store.update('CASES', kase.id, {
+      status: STATUS_AFTER_REPLY[kase.status] || kase.status,
+      first_response_at: kase.first_response_at || nowIso(),
+      sla_breached: false,
+      last_message_at: nowIso(),
+    });
+  }
+
+  store.audit({
+    action_type: wasEdited ? 'draft_approved_edited' : 'draft_approved',
+    actor,
+    actor_type: 'STAFF',
+    case_id: draft.case_id,
+    patient: draft.name,
+    details: wasEdited
+      ? `Draft edited then sent via ${kase?.channel || 'email'}. Edit recorded for the learning loop.`
+      : `Draft approved unchanged and sent via ${kase?.channel || 'email'}.`,
+    icon: '✅',
+  });
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      delivered: true,
+      was_edited: wasEdited,
+      channel: kase?.channel || 'Email',
+      recipient: kase?.email || null,
+      case_status: kase ? store.find('CASES', kase.id).status : null,
+    },
+  };
+}
+
+function rejectDraft(id, { reason = '', actor = 'Demo User' } = {}) {
+  const draft = store.find('DRAFTS', id);
+  if (!draft) return { status: 404, body: { error: 'Draft not found' } };
+
+  store.update('DRAFTS', id, {
+    status: 'REJECTED',
+    rejected_by: actor,
+    rejected_at: nowIso(),
+    rejection_reason: reason,
+  });
+
+  store.audit({
+    action_type: 'draft_rejected',
+    actor,
+    actor_type: 'STAFF',
+    case_id: draft.case_id,
+    patient: draft.name,
+    details: reason ? `Draft rejected: ${reason}` : 'Draft rejected without a stated reason.',
+    icon: '↩️',
+  });
+
+  // A rejection means nobody has replied yet. Somebody still has to.
+  store.notify({
+    recipient_role: 'admissions',
+    notification_type: 'draft_rejected',
+    priority: 'HIGH',
+    title: `↩️ Draft rejected — ${draft.name}`,
+    body: 'This patient is still waiting for a reply. Write one manually or regenerate.',
+    case_id: draft.case_id,
+  });
+
+  return { status: 200, body: { success: true } };
+}
+
+// ── Payments ────────────────────────────────────────────────
+
+function verifyPayment(id, { actor = 'Demo User' } = {}) {
+  const payment = store.find('PAYMENTS', id);
+  if (!payment) return { status: 404, body: { error: 'Payment not found' } };
+
+  store.update('PAYMENTS', id, {
+    status: 'VERIFIED',
+    verified_by: actor,
+    verified_at: nowIso(),
+  });
+
+  if (payment.case_id) {
+    store.update('CASES', payment.case_id, { status: 'payment_received' });
+  }
+
+  store.audit({
+    action_type: 'payment_verified',
+    actor,
+    actor_type: 'STAFF',
+    case_id: payment.case_id,
+    patient: payment.patient,
+    details: `${payment.amount_display} verified · ${payment.ref}`,
+    icon: '✅',
+  });
+
+  store.notify({
+    recipient_role: 'admissions',
+    notification_type: 'payment_verified',
+    title: `✅ Payment confirmed — ${payment.patient}`,
+    body: `${payment.amount_display} verified. The room may now be held.`,
+    case_id: payment.case_id,
+  });
+
+  return { status: 200, body: { success: true, status: 'VERIFIED' } };
+}
+
+function recordPayment({ case_id, amount, currency = 'INR', transaction_ref, payment_method }) {
+  const kase = store.find('CASES', case_id);
+  const symbol = currency === 'INR' ? '₹' : currency === 'USD' ? '$' : '';
+
+  const payment = store.insert('PAYMENTS', {
+    id: store.nextId('PAY9'),
+    case_id,
+    patient: kase?.name || 'Unknown',
+    country: kase?.country || '',
+    amount: Number(amount),
+    amount_display: `${symbol}${Number(amount).toLocaleString('en-IN')}`,
+    currency,
+    ref: transaction_ref || '—',
+    method: payment_method || 'Manual entry',
+    confidence: 1,
+    detected_at: nowIso(),
+    status: 'DETECTED',
+    verified_by: null,
+    verified_at: null,
+    source: 'Recorded manually by staff',
+  });
+
+  store.audit({
+    action_type: 'payment_recorded',
+    actor: 'Demo User',
+    actor_type: 'STAFF',
+    case_id,
+    patient: payment.patient,
+    details: `${payment.amount_display} recorded manually`,
+    icon: '💳',
+  });
+
+  return { status: 200, body: { success: true, id: payment.id } };
+}
+
+// ── Cases ───────────────────────────────────────────────────
+
+function updateCaseStatus(id, status, { actor = 'Demo User' } = {}) {
+  const kase = store.find('CASES', id);
+  if (!kase) return { status: 404, body: { error: 'Case not found' } };
+
+  const previous = kase.status;
+  store.update('CASES', id, { status, updated_at: nowIso() });
+
+  store.audit({
+    action_type: 'status_change',
+    actor,
+    actor_type: 'STAFF',
+    case_id: id,
+    patient: kase.name,
+    details: `Status ${previous} → ${status}`,
+    icon: '🔄',
+  });
+
+  return { status: 200, body: { success: true, status } };
+}
+
+// ── Airport transfers ───────────────────────────────────────
+
+function updateTaxi(id, patch, { actor = 'Demo User' } = {}) {
+  const taxi = store.find('TAXI', id);
+  if (!taxi) return { status: 404, body: { error: 'Taxi booking not found' } };
+
+  const changes = {};
+  if (patch.driver_name) changes.driver = patch.driver_name;
+  if (patch.driver_phone) changes.driver_phone = patch.driver_phone;
+  if (patch.status) changes.status = patch.status;
+  if (patch.patient_confirmed !== undefined) changes.confirmed = !!patch.patient_confirmed;
+  if (patch.dispatched !== undefined) changes.dispatched = !!patch.dispatched;
+
+  // Assigning a driver is what turns a request into a booking. Leaving it
+  // as "requested" with a named driver is the state reception complains about.
+  if (changes.driver && !patch.status && taxi.status === 'requested') {
+    changes.status = 'booked';
+  }
+
+  store.update('TAXI', id, changes);
+
+  store.audit({
+    action_type: changes.driver ? 'taxi_driver_assigned' : 'taxi_updated',
+    actor,
+    actor_type: 'STAFF',
+    case_id: taxi.case_id,
+    patient: taxi.patient,
+    details: changes.driver
+      ? `${changes.driver} assigned for ${taxi.pickup}`
+      : `Transfer updated: ${JSON.stringify(changes)}`,
+    icon: '🚕',
+  });
+
+  if (changes.driver) {
+    store.notify({
+      recipient_role: 'reception',
+      notification_type: 'taxi_confirmed',
+      title: `🚕 Driver assigned — ${taxi.patient}`,
+      body: `${changes.driver} will meet flight ${taxi.flight} at ${taxi.pickup}.`,
+      case_id: taxi.case_id,
+    });
+  }
+
+  return { status: 200, body: { success: true, booking: store.find('TAXI', id) } };
+}
+
+// ── Consultations ───────────────────────────────────────────
+
+function createConsultation(body, { actor = 'Demo User' } = {}) {
+  const kase = store.find('CASES', body.case_id);
+  const vaidya = store.find('VAIDYAS', body.vaidya_id) ||
+    store.list('VAIDYAS').find((v) => v.name === body.vaidya_name);
+
+  const consultation = store.insert('CONSULTATIONS', {
+    id: store.nextId('CON9'),
+    case_id: body.case_id,
+    patient_id: kase?.patient_id || null,
+    name: kase?.name || body.patient_name || 'Unknown',
+    country: kase?.country || '',
+    vaidya_id: vaidya?.id || null,
+    vaidya_name: vaidya?.name || body.vaidya_name || 'Unassigned',
+    scheduled_at: body.scheduled_at || nowIso(),
+    duration_minutes: body.duration_minutes || 30,
+    mode: body.mode || 'ZOOM',
+    status: 'SCHEDULED',
+    fee: body.fee ?? 0,
+    fee_collected: false,
+    meeting_link: body.meeting_link || null,
+    notes: body.notes || null,
+  });
+
+  if (kase) store.update('CASES', kase.id, { status: 'consultation_scheduled' });
+
+  store.audit({
+    action_type: 'consultation_scheduled',
+    actor,
+    actor_type: 'STAFF',
+    case_id: body.case_id,
+    patient: consultation.name,
+    details: `${consultation.mode} with ${consultation.vaidya_name}`,
+    icon: '🩺',
+  });
+
+  store.notify({
+    recipient_role: 'medical',
+    notification_type: 'consultation_scheduled',
+    title: `🩺 Consultation booked — ${consultation.name}`,
+    body: `${consultation.vaidya_name}, ${consultation.mode}.`,
+    case_id: body.case_id,
+  });
+
+  return { status: 200, body: { success: true, id: consultation.id, consultation } };
+}
+
+function updateConsultation(id, patch) {
+  const row = store.find('CONSULTATIONS', id);
+  if (!row) return { status: 404, body: { error: 'Consultation not found' } };
+  store.update('CONSULTATIONS', id, patch);
+
+  if (patch.status === 'COMPLETED') {
+    store.audit({
+      action_type: 'consultation_completed',
+      actor: row.vaidya_name,
+      actor_type: 'STAFF',
+      case_id: row.case_id,
+      patient: row.name,
+      details: patch.notes || 'Consultation completed.',
+      icon: '🩺',
+    });
+  }
+  return { status: 200, body: { success: true } };
+}
+
+// ── Follow-ups ──────────────────────────────────────────────
+
+function updateFollowup(id, patch, { actor = 'Demo User' } = {}) {
+  const row = store.find('FOLLOWUPS', id);
+  if (!row) return { status: 404, body: { error: 'Follow-up not found' } };
+
+  store.update('FOLLOWUPS', id, {
+    ...patch,
+    completed_date: patch.status === 'SENT' ? new Date().toISOString().slice(0, 10) : row.completed_date,
+  });
+
+  store.audit({
+    action_type: 'followup_' + String(patch.status || 'updated').toLowerCase(),
+    actor,
+    actor_type: 'STAFF',
+    case_id: row.case_id,
+    patient: row.name,
+    details: `${row.followup_type} → ${patch.status || 'updated'}`,
+    icon: '📬',
+  });
+
+  return { status: 200, body: { success: true } };
+}
+
+// ── Notifications ───────────────────────────────────────────
+
+function markNotificationRead(id) {
+  const row = store.update('NOTIFICATIONS', id, { is_read: true });
+  return row
+    ? { status: 200, body: { success: true } }
+    : { status: 404, body: { error: 'Notification not found' } };
+}
+
+function markAllNotificationsRead() {
+  let updated = 0;
+  for (const n of store.list('NOTIFICATIONS')) {
+    if (!n.is_read) { n.is_read = true; updated += 1; }
+  }
+  return { status: 200, body: { success: true, updated } };
+}
+
+// ── Admin surfaces ──────────────────────────────────────────
+
+function updateSetting(key, value) {
+  const row = store.list('SETTINGS').find((s) => s.key === key);
+  if (!row) return { status: 404, body: { error: 'Setting not found' } };
+  row.value = String(value);
+  store.audit({
+    action_type: 'setting_changed',
+    actor: 'Demo User',
+    actor_type: 'STAFF',
+    details: `${key} set to ${value}`,
+    icon: '⚙️',
+  });
+  return { status: 200, body: { success: true, key, value: row.value } };
+}
+
+function createStaff(body) {
+  const row = store.insert('STAFF', {
+    id: store.nextId('S9'),
+    name: body.name,
+    email: body.email,
+    phone: body.phone || null,
+    role: body.role || 'patient_relations',
+    role_label: body.role_label || body.role || 'Patient Relations',
+    department: body.department || 'admissions',
+    is_active: true,
+  });
+  return { status: 200, body: { success: true, id: row.id } };
+}
+
+function updateStaff(id, patch) {
+  const row = store.update('STAFF', id, patch);
+  return row
+    ? { status: 200, body: { success: true } }
+    : { status: 404, body: { error: 'Staff member not found' } };
+}
+
+function createTemplate(body) {
+  const row = store.insert('TEMPLATES', {
+    id: store.nextId('TPL9'),
+    name: body.name,
+    category: body.category || 'inquiry',
+    subject: body.subject || '',
+    body: body.body || '',
+    variables: body.variables || [],
+    is_active: true,
+    used_count: 0,
+  });
+  return { status: 200, body: { success: true, id: row.id } };
+}
+
+function updateTemplate(id, patch) {
+  const row = store.update('TEMPLATES', id, patch);
+  return row ? { status: 200, body: { success: true } } : { status: 404, body: { error: 'Template not found' } };
+}
+
+function deleteTemplate(id) {
+  return store.remove('TEMPLATES', id)
+    ? { status: 200, body: { success: true } }
+    : { status: 404, body: { error: 'Template not found' } };
+}
+
+function updateAutomation(id, patch) {
+  const row = store.update('AUTOMATIONS', id, patch);
+  if (!row) return { status: 404, body: { error: 'Automation not found' } };
+  store.audit({
+    action_type: 'automation_toggled',
+    actor: 'Demo User',
+    actor_type: 'STAFF',
+    details: `${row.name} ${row.is_active ? 'enabled' : 'disabled'}`,
+    icon: '⚙️',
+  });
+  return { status: 200, body: { success: true, is_active: row.is_active } };
+}
+
+module.exports = {
+  // The room booking lifecycle lives in its own module; re-exported here so
+  // route handlers have a single `demo.*` surface to call.
+  ...require('./booking'),
+
+  approveDraft, rejectDraft,
+  verifyPayment, recordPayment,
+  updateCaseStatus,
+  updateTaxi,
+  createConsultation, updateConsultation,
+  updateFollowup,
+  markNotificationRead, markAllNotificationsRead,
+  updateSetting,
+  createStaff, updateStaff,
+  createTemplate, updateTemplate, deleteTemplate,
+  updateAutomation,
+};

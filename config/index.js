@@ -214,6 +214,12 @@ const config = {
     api_version: 'v1',
     url: optional('APP_URL', 'http://localhost:3000'),
     dashboard_url: optional('DASHBOARD_URL', 'http://localhost:5173'),
+
+    // Serves the in-memory demo dataset instead of connecting to
+    // PostgreSQL. Explicit rather than inferred from a failed connection,
+    // so nobody can drift into it by accident. Refused in production:
+    // see validateConfigOrExit().
+    demo_mode: optional('DEMO_MODE', 'false') === 'true',
   },
 
   // ── HOSPITAL IDENTITY (Client fills this in) ────────────────
@@ -478,6 +484,12 @@ const MIN_SECRET_LENGTH = 32;
 function collectFatalConfigErrors() {
   const errors = [];
   const isProduction = config.app.env === 'production';
+
+  // Demo mode serves fabricated patients from memory. Reaching it in
+  // production would mean staff acting on records that do not exist.
+  if (isProduction && config.app.demo_mode) {
+    errors.push('DEMO_MODE is enabled in production. Demo data must never be served to real users.');
+  }
 
   // ── Authentication secrets ──────────────────────────────────
   const secrets = [
