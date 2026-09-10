@@ -27,6 +27,13 @@ export interface CaseRow {
   persona: string; channel: string; referral_source: string; lastMsg: string;
   initials: string; color: string; room_number: string | null;
   rate_per_day: number | null; sla_breached: boolean;
+  // Raw values, kept alongside the formatted ones. The journey view needs
+  // real dates to sort and filter on, and the contact details to be
+  // searchable; `lastMsg` is a relative phrase ("2 days ago") and cannot
+  // be compared against anything.
+  email: string | null; phone: string | null;
+  created_at: string | null; last_message_at: string | null;
+  arrival_request_date: string | null;
 }
 
 export interface BarDatum { label: string; value: number }
@@ -44,6 +51,15 @@ export interface PatientJourney {
   currentStage: string;
   color: string;
   stages: JourneyStage[];
+  // What the journey search matches on. Dates stay ISO here and are
+  // formatted at the point of display, so a range comparison is a string
+  // comparison and never depends on the reader's locale.
+  email: string | null;
+  phone: string | null;
+  enquiredOn: string | null;
+  arrivalOn: string | null;
+  status: string;
+  initials: string;
 }
 
 export interface StaffMember {
@@ -161,6 +177,11 @@ function adaptCase(c: any): CaseRow {
     room_number: c.room_number ?? null,
     rate_per_day: c.rate_per_day ?? null,
     sla_breached: !!c.sla_breached,
+    email: c.email ?? null,
+    phone: c.phone ?? null,
+    created_at: c.created_at ?? null,
+    last_message_at: c.last_message_at ?? null,
+    arrival_request_date: c.arrival_request_date ?? null,
   };
 }
 
@@ -378,7 +399,23 @@ function buildJourney(c: any): PatientJourney {
     currentStage,
     color: c.color || colourFor(c.name || c.id),
     stages,
+    email: c.email ?? null,
+    phone: c.phone ?? null,
+    enquiredOn: isoDay(c.created_at),
+    arrivalOn: isoDay(c.arrival_request_date),
+    status: c.status,
+    initials: c.initials || toInitials(c.name),
   };
+}
+
+/** The calendar day of a timestamp, as YYYY-MM-DD, for range comparison. */
+function isoDay(value?: string | null): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
 }
 
 // ── Hydration ───────────────────────────────────────────────
@@ -445,9 +482,10 @@ export async function hydrate(): Promise<string[]> {
   ]);
 
   // Derived last: it reads the cases loaded above.
-  PATIENT_JOURNEYS = CASES.length
-    ? CASES.filter((c) => c.status !== 'closed').slice(0, 8).map(buildJourney)
-    : [];
+  // Every open case. This was capped at the first eight because each
+  // journey rendered as a metre-tall card; six of the fourteen patients
+  // were simply absent from the view, with nothing saying so.
+  PATIENT_JOURNEYS = CASES.filter((c) => c.status !== 'closed').map(buildJourney);
 
   hydrated = true;
   return failures;

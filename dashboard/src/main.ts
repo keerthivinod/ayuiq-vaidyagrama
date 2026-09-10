@@ -8,6 +8,7 @@ import {
   OCCUPANCY, FOLLOWUPS, STAFF, TEMPLATES, AUTOMATIONS,
   INTEGRATIONS, SETTINGS, INSIGHTS_DATA, AUDIT_LOGS,
   KB_ITEMS, PATIENT_JOURNEYS, hydrate,
+  type PatientJourney,
 } from './data';
 import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
 import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
@@ -632,48 +633,208 @@ const JOURNEY_ICONS: Record<string,string> = {
 };
 
 
+// ============================================================
+// PATIENT JOURNEY
+//
+// Every journey used to render fully expanded: twelve stages stacked in a
+// narrow column, about 1,245px per patient. Eight patients came to just
+// over 10,000px — eleven screenfuls to look at eight people — so the view
+// was capped at the first eight of fourteen cases to keep it merely bad.
+//
+// A journey is now one row until somebody asks for the detail. The row
+// carries what a coordinator scans for — who, where in the journey, how
+// far along, when they arrive — and opens to the full timeline on click.
+// ============================================================
+
+/** Case ids whose timeline is open. Survives a re-render. */
+const expandedJourneys = new Set<string>();
+
+interface JourneyFilters {
+  text: string;
+  dateField: 'enquiredOn' | 'arrivalOn';
+  from: string;
+  to: string;
+}
+
+function journeyFilters(): JourneyFilters {
+  const value = (id: string) =>
+    (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+  return {
+    text: value('journey-search').trim().toLowerCase(),
+    dateField: (value('journey-date-field') as JourneyFilters['dateField']) || 'enquiredOn',
+    from: value('journey-from'),
+    to: value('journey-to'),
+  };
+}
+
+/**
+ * Matches on name, email and phone together, from one box.
+ *
+ * Phone numbers are compared with the punctuation stripped from both
+ * sides: the register holds "+44 7700 900123" and nobody searching for a
+ * patient types the spaces back in the same places.
+ */
+function matchesJourney(p: PatientJourney, f: JourneyFilters): boolean {
+  if (f.text) {
+    const digits = f.text.replace(/\D/g, '');
+    const phone = (p.phone || '').replace(/\D/g, '');
+    const hit =
+      p.patient.toLowerCase().includes(f.text) ||
+      (p.email || '').toLowerCase().includes(f.text) ||
+      p.caseId.toLowerCase().includes(f.text) ||
+      (digits.length >= 3 && phone.includes(digits));
+    if (!hit) return false;
+  }
+
+  // A date filter is a question about a specific date. A patient with no
+  // arrival booked yet is not an answer to "who arrives in October", so
+  // they drop out rather than being kept on a technicality.
+  if (f.from || f.to) {
+    const day = p[f.dateField];
+    if (!day) return false;
+    if (f.from && day < f.from) return false;
+    if (f.to && day > f.to) return false;
+  }
+  return true;
+}
+
 function renderJourney() {
   const container = document.getElementById('journey-content')!;
-  container.innerHTML = `<div class="journey-grid">${PATIENT_JOURNEYS.map(p => {
-    const completedCount = p.stages.filter(s => s.completed).length;
-    const progress = Math.round((completedCount / JOURNEY_STAGES.length) * 100);
+  const filters = journeyFilters();
+  const matched = PATIENT_JOURNEYS.filter(p => matchesJourney(p, filters));
+  const filtering = !!(filters.text || filters.from || filters.to);
+
+  const summary = `
+    <div class="journey-summary">
+      <span><strong>${matched.length}</strong> of ${PATIENT_JOURNEYS.length} open ${PATIENT_JOURNEYS.length === 1 ? 'journey' : 'journeys'}</span>
+      ${filtering ? '<span class="journey-summary-filtered">filtered</span>' : ''}
+    </div>`;
+
+  if (!matched.length) {
+    container.innerHTML = summary + `
+      <div class="journey-empty">
+        ${PATIENT_JOURNEYS.length
+          ? 'No patient matches that search. Check the spelling, or clear the filters.'
+          : 'No open journeys. Every case is closed.'}
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = summary + `<div class="journey-list">${matched.map(p => {
+    const done = p.stages.filter(s => s.completed).length;
+    const progress = Math.round((done / JOURNEY_STAGES.length) * 100);
+    const open = expandedJourneys.has(p.caseId);
+    const stageIndex = JOURNEY_STAGES.indexOf(p.currentStage);
+
+    // The whole journey as twelve dots: position at a glance, no scrolling.
+    const strip = JOURNEY_STAGES.map((stage, i) => {
+      const cls = i < stageIndex ? 'done' : i === stageIndex ? 'now' : 'todo';
+      return `<span class="jstrip-dot ${cls}" title="${escapeHtml(JOURNEY_LABELS[stage] || stage)}"></span>`;
+    }).join('');
+
     return `
-      <div class="journey-card">
-        <div class="journey-card-header">
-          <div style="display:flex;align-items:center;gap:10px">
-            <div class="feed-avatar" style="background:${p.color};width:36px;height:36px;font-size:13px">${p.patient.split(' ').map(n=>n[0]).join('')}</div>
-            <div>
-              <div class="journey-patient-name">${p.patient}</div>
-              <div class="journey-patient-meta">${p.country} · Case #${p.caseId}</div>
-            </div>
-          </div>
-          <div class="journey-progress">
-            <div class="journey-progress-bar"><div class="journey-progress-fill" style="width:${progress}%;background:${p.color}"></div></div>
-            <span class="journey-progress-text">${progress}%</span>
-          </div>
-        </div>
-        <div class="journey-timeline">
-          ${JOURNEY_STAGES.map((stage, i) => {
-            const sd = p.stages.find(s => s.stage === stage);
-            const isCompleted = !!sd?.completed;
-            const isCurrent = stage === p.currentStage && !sd?.completed;
-            let cls = 'pending';
-            if (isCompleted) cls = 'completed';
-            else if (isCurrent) cls = 'current';
-            return `
-              <div class="journey-step ${cls}">
-                <div class="journey-step-connector ${i === 0 ? 'first' : ''}"></div>
-                <div class="journey-step-dot ${cls}">${isCompleted ? '✓' : isCurrent ? JOURNEY_ICONS[stage] : ''}</div>
-                <div class="journey-step-content">
-                  <div class="journey-step-label">${JOURNEY_LABELS[stage]}</div>
-                  <div class="journey-step-date">${sd ? `${sd.entered}${sd.completed ? ' → '+sd.completed : ' · In progress'}` : '—'}</div>
-                </div>
-              </div>`;
-          }).join('')}
-        </div>
+      <div class="journey-row ${open ? 'open' : ''}">
+        <button class="journey-head" type="button" aria-expanded="${open}"
+                data-journey-toggle="${escapeHtml(p.caseId)}">
+          <span class="journey-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
+          <span class="feed-avatar journey-avatar" style="background:${escapeHtml(p.color)}">${escapeHtml(p.initials)}</span>
+          <span class="journey-identity">
+            <span class="journey-name">${escapeHtml(p.patient)}</span>
+            <span class="journey-meta">${escapeHtml(p.country)} · ${escapeHtml(p.caseId)}${p.email ? ' · ' + escapeHtml(p.email) : ''}</span>
+          </span>
+          <span class="journey-stage-now">${escapeHtml(JOURNEY_LABELS[p.currentStage] || p.currentStage)}</span>
+          <span class="jstrip" aria-hidden="true">${strip}</span>
+          <span class="journey-count">${done}/${JOURNEY_STAGES.length}</span>
+          <span class="journey-arrival">${p.arrivalOn ? 'arrives ' + escapeHtml(shortDay(p.arrivalOn)) : '—'}</span>
+        </button>
+        ${open ? journeyDetail(p, progress) : ''}
       </div>`;
   }).join('')}</div>`;
 }
+
+/** The full timeline, laid out across the width instead of down it. */
+function journeyDetail(p: PatientJourney, progress: number): string {
+  const stageIndex = JOURNEY_STAGES.indexOf(p.currentStage);
+
+  const facts = [
+    p.phone ? `<span><b>Phone</b> ${escapeHtml(p.phone)}</span>` : '',
+    p.email ? `<span><b>Email</b> ${escapeHtml(p.email)}</span>` : '',
+    `<span><b>Enquired</b> ${p.enquiredOn ? escapeHtml(shortDay(p.enquiredOn)) : '—'}</span>`,
+    `<span><b>Arrival</b> ${p.arrivalOn ? escapeHtml(shortDay(p.arrivalOn)) : 'not set'}</span>`,
+    `<span><b>Progress</b> ${progress}%</span>`,
+  ].join('');
+
+  const stages = JOURNEY_STAGES.map((stage, i) => {
+    const sd = p.stages.find(s => s.stage === stage);
+    const cls = i < stageIndex ? 'completed' : i === stageIndex ? 'current' : 'pending';
+    const when = sd
+      ? (sd.completed ? `${sd.entered} → ${sd.completed}` : `${sd.entered} · in progress`)
+      : 'not reached';
+    const mark = cls === 'completed' ? '✓' : cls === 'current' ? (JOURNEY_ICONS[stage] || '●') : '';
+    return `
+      <li class="jstage ${cls}">
+        <span class="jstage-mark">${mark}</span>
+        <span class="jstage-text">
+          <span class="jstage-label">${escapeHtml(JOURNEY_LABELS[stage] || stage)}</span>
+          <span class="jstage-when">${escapeHtml(when)}</span>
+        </span>
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="journey-detail">
+      <div class="journey-detail-facts">${facts}</div>
+      <ol class="journey-stages">${stages}</ol>
+    </div>`;
+}
+
+/** A date already reduced to YYYY-MM-DD, shown the way staff write it. */
+function shortDay(iso: string): string {
+  const d = new Date(iso + 'T00:00:00');
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// ── Journey controls ────────────────────────────────────────
+
+// Delegated: the rows are re-rendered on every keystroke of the search
+// box, so a listener bound to a row would not survive.
+document.getElementById('journey-content')?.addEventListener('click', (event) => {
+  const toggle = (event.target as HTMLElement).closest<HTMLElement>('[data-journey-toggle]');
+  if (!toggle) return;
+  const id = toggle.dataset.journeyToggle!;
+  if (expandedJourneys.has(id)) expandedJourneys.delete(id);
+  else expandedJourneys.add(id);
+  renderJourney();
+});
+
+['journey-search', 'journey-date-field', 'journey-from', 'journey-to'].forEach(id => {
+  const el = document.getElementById(id);
+  el?.addEventListener('input', renderJourney);
+  el?.addEventListener('change', renderJourney);
+});
+
+document.getElementById('journey-clear')?.addEventListener('click', () => {
+  ['journey-search', 'journey-from', 'journey-to'].forEach(id => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (el) el.value = '';
+  });
+  const field = document.getElementById('journey-date-field') as HTMLSelectElement | null;
+  if (field) field.value = 'enquiredOn';
+  renderJourney();
+});
+
+document.getElementById('journey-expand-all')?.addEventListener('click', (event) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  const visible = PATIENT_JOURNEYS.filter(p => matchesJourney(p, journeyFilters()));
+  const allOpen = visible.length > 0 && visible.every(p => expandedJourneys.has(p.caseId));
+
+  if (allOpen) visible.forEach(p => expandedJourneys.delete(p.caseId));
+  else visible.forEach(p => expandedJourneys.add(p.caseId));
+
+  button.textContent = allOpen ? 'Expand all' : 'Collapse all';
+  renderJourney();
+});
 
 // ============================================================
 // CONSULTATIONS

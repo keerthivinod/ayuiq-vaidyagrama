@@ -423,3 +423,37 @@ describe('the demo dataset honours the database contract', () => {
     expect(matched.length).toBeGreaterThanOrEqual(Math.ceil(stages.length / 2));
   });
 });
+
+describe('the journey view has something to search on', () => {
+  // The journey list matches on name, email, phone and a date range. The
+  // console can only offer that if the case records actually carry those
+  // fields; the adapter that feeds the view previously dropped the raw
+  // dates, so every stage on screen read "—".
+
+  test('every case carries the fields the journey search matches', () => {
+    for (const kase of store.list('CASES')) {
+      expect(kase.name).toBeTruthy();
+      expect(kase.email).toBeTruthy();
+      expect(kase.phone).toBeTruthy();
+      expect(kase.created_at).toBeTruthy();
+      expect(Number.isNaN(new Date(kase.created_at).getTime())).toBe(false);
+    }
+  });
+
+  test('arrival dates are calendar days, comparable as plain strings', () => {
+    // The date filter compares YYYY-MM-DD lexically. A timestamp or a
+    // localised date here would make every range comparison wrong.
+    const withArrival = store.list('CASES').filter((c) => c.arrival_request_date);
+    expect(withArrival.length).toBeGreaterThan(0);
+    for (const kase of withArrival) {
+      expect(kase.arrival_request_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  test('phone numbers keep their punctuation, so the search must strip it', () => {
+    // Held as "+44 7700 900123"; nobody types the spaces back the same
+    // way, which is why the search compares digits only.
+    const spaced = store.list('CASES').filter((c) => /[\s+()-]/.test(c.phone));
+    expect(spaced.length).toBeGreaterThan(0);
+  });
+});

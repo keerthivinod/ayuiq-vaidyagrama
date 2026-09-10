@@ -304,6 +304,22 @@
           <h2>Patient Journey Tracker</h2>
           <p class="view-subtitle">12-stage digital journey from Inquiry to Post-Discharge Follow-up.</p>
         </div>
+        <div class="filters journey-filters">
+          <input class="search-input" type="search" id="journey-search"
+                 placeholder="Name, email or phone…" aria-label="Search by name, email or phone" />
+          <select class="filter-select" id="journey-date-field" aria-label="Which date to filter on">
+            <option value="enquiredOn">Enquiry date</option>
+            <option value="arrivalOn">Arrival date</option>
+          </select>
+          <label class="date-field"><span>From</span>
+            <input class="filter-select" type="date" id="journey-from" aria-label="From date" />
+          </label>
+          <label class="date-field"><span>To</span>
+            <input class="filter-select" type="date" id="journey-to" aria-label="To date" />
+          </label>
+          <button class="btn btn-sm" id="journey-clear">Clear</button>
+          <button class="btn btn-sm" id="journey-expand-all">Expand all</button>
+        </div>
         <div id="journey-content"></div>
       </section>
 
