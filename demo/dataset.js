@@ -569,12 +569,12 @@ const AUTOMATIONS = [
 const INTEGRATIONS = [
   { id: 'INT001', service_name: 'Email (Gmail)', icon: '📧', config: { email: 'healing@punarnava.org' }, status: 'connected', is_active: true, last_tested_at: ago(30), test_result: 'OK' },
   { id: 'INT002', service_name: 'WhatsApp Business', icon: '💬', config: { phone: '+91 95855 27525' }, status: 'connected', is_active: true, last_tested_at: ago(30), test_result: 'OK' },
-  { id: 'INT003', service_name: 'Claude Sonnet 5 (OpenRouter)', icon: '🤖', config: { model: 'anthropic/claude-sonnet-5' }, status: 'connected', is_active: true, last_tested_at: ago(5), test_result: 'OK' },
-  { id: 'INT004', service_name: 'Claude Haiku 4.5 (classification)', icon: '⚡', config: { model: 'anthropic/claude-haiku-4.5' }, status: 'connected', is_active: true, last_tested_at: ago(5), test_result: 'OK' },
+  { id: 'INT003', service_name: 'Language engine — patient replies', icon: '🤖', config: { note: 'Primary tier · drafts every message a patient reads' }, status: 'connected', is_active: true, last_tested_at: ago(5), test_result: 'OK' },
+  { id: 'INT004', service_name: 'Triage engine — classification', icon: '⚡', config: { note: 'Fast tier · language, sentiment and intent on every inbound message' }, status: 'connected', is_active: true, last_tested_at: ago(5), test_result: 'OK' },
   { id: 'INT005', service_name: 'Room Management (built-in)', icon: '🏨', config: { note: 'Replaces Checkfront' }, status: 'connected', is_active: true, last_tested_at: ago(30), test_result: 'OK' },
   { id: 'INT006', service_name: 'Exotel (toll-free)', icon: '📞', config: { toll_free: '1800 123 2230' }, status: 'not_configured', is_active: false, last_tested_at: null, test_result: null },
   { id: 'INT007', service_name: 'PayPal', icon: '💳', config: {}, status: 'not_configured', is_active: false, last_tested_at: null, test_result: null },
-  { id: 'INT008', service_name: 'Embeddings (semantic memory)', icon: '🧠', config: { note: 'OpenRouter does not serve /embeddings — keyword fallback active' }, status: 'degraded', is_active: false, last_tested_at: ago(5), test_result: 'Falling back to keyword search' },
+  { id: 'INT008', service_name: 'Embeddings (semantic memory)', icon: '🧠', config: { note: 'No embedding provider configured — keyword recall active' }, status: 'degraded', is_active: false, last_tested_at: ago(5), test_result: 'Falling back to keyword search' },
 ];
 
 const SETTINGS = [

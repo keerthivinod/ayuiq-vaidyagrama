@@ -92,20 +92,31 @@ async function checkLLM() {
   }
 
   const result = await probeChat();
+
+  // The vendor and model are logged, not returned. /health/deep is
+  // unauthenticated so that uptime monitors can reach it, and an
+  // unauthenticated endpoint should not publish the stack it runs on.
+  // Signed-in staff see the model on the Integrations screen.
   if (result.ok) {
-    return {
-      status: 'ok',
+    logger.debug('LLM health probe ok', {
       provider: config.ai.chat_provider,
       model: result.model,
+      latency_ms: result.latency_ms,
+    });
+    return {
+      status: 'ok',
       latency_ms: result.latency_ms,
       critical: true,
     };
   }
 
-  return {
-    status: 'error',
+  logger.warn('LLM health probe failed', {
     provider: config.ai.chat_provider,
     model: result.model,
+    reason: result.reason,
+  });
+  return {
+    status: 'error',
     message: result.reason,
     critical: true,
   };

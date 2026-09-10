@@ -322,7 +322,12 @@ export interface OperationsAnswer {
   /** Plain-text form of the whole answer. Always present. */
   answer: string;
   ms: number;
-  model: string;
+  /**
+   * The product that answered — not the model behind it. Which model
+   * served a request belongs in the logs and on the Integrations screen,
+   * both behind staff authentication, not on an operational panel.
+   */
+  engine: string;
 }
 
 export interface HandoverSection {
@@ -338,11 +343,11 @@ export interface ShiftHandover {
   briefing: string;
   generated_at: string;
   ms: number;
-  model: string;
+  engine: string;
 }
 
 export const endpoints = {
-  health:        () => api.get<{ status: string; mode: string; ai_provider: string }>('/health'),
+  health:        () => api.get<{ status: string; mode: string; ai: string }>('/health'),
   stats:         () => api.get<DashboardStats>('/dashboard/stats'),
   cases:         (query = '') => api.get<CaseSummary[]>(`/cases${query}`),
   caseDetail:    (id: string) => api.get<Record<string, unknown>>(`/cases/${id}`),

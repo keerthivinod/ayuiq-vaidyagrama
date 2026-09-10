@@ -343,11 +343,12 @@ function mountRoutes() {
       version: BRAND.version,
       mode: db ? 'live' : 'mock',
       hospital: config.hospital.name,
-      // Reported from the resolved provider block, which treats template
-      // placeholders such as 'your_openai_key' as absent. This endpoint
-      // previously reported 'openai' for an unset key.
-      ai_provider: config.ai.chat_api_key ? config.ai.chat_provider : 'fallback',
-      ai_model: config.ai.chat_api_key ? config.ai.models.primary : null,
+      // Whether the agent has a working provider, not which one. This
+      // endpoint is unauthenticated - a load balancer has to reach it -
+      // and it was publishing the vendor and the exact model to anyone
+      // who asked. Which model is in use stays available to signed-in
+      // staff on the Integrations screen, and in the logs.
+      ai: config.ai.chat_api_key ? 'ready' : 'unconfigured',
       semantic_memory: config.ai.embedding_api_key ? 'vector' : 'keyword_fallback',
       channels: {
         whatsapp: !!(config.whatsapp.enabled && config.whatsapp.access_token),

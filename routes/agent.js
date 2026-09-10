@@ -32,6 +32,19 @@ const { scoreConfidence } = require('../autonomy/confidence');
 const { config } = require('../config');
 const store = require('../demo/store');
 
+/**
+ * What the console attributes an answer to.
+ *
+ * The product, never the vendor. Screens used to read
+ * "anthropic/claude-sonnet-5 · 9.9s", which tells a hospital which
+ * supplier we resell and nothing they can act on. Which model served a
+ * request still reaches the logs, the cost ledger, and the Integrations
+ * screen, all of which are behind staff authentication.
+ *
+ * Sourced from branding.js so a white-label rename stays a one-file change.
+ */
+const { BRAND } = require('../branding');
+
 // ─────────────────────────────────────────────────────────────
 // KNOWLEDGE RETRIEVAL
 //
@@ -300,14 +313,19 @@ module.exports = function (db) {
 
     const startedAt = Date.now();
     const stages = [];
-    const mark = (name, model, detail, since) =>
-      stages.push({ stage: name, model, ms: Date.now() - since, detail });
+    // `role` says what kind of work the stage did, not which vendor did
+    // it. "Language & triage" is more use to a hospital than a model SKU,
+    // and it keeps saying the important part — which stages called a model
+    // at all, and which are deterministic rules that cannot be talked into
+    // anything.
+    const mark = (name, role, detail, since) =>
+      stages.push({ stage: name, role, ms: Date.now() - since, detail });
 
     try {
       // ── 1. Understand ───────────────────────────────────
       let t = Date.now();
       const triage = await understand(message);
-      mark('understand', llm.resolveModel('fast'), {
+      mark('understand', 'Language, sentiment and triage', {
         language: triage.language_name,
         sentiment: triage.sentiment,
         urgency: triage.urgency,
@@ -332,7 +350,7 @@ module.exports = function (db) {
         intents.push('emergency');
       }
 
-      mark('classify', 'deterministic (no model call)', {
+      mark('classify', 'Deterministic rules — no model call', {
         intents,
         persona: classification.persona,
         priority: classification.priority,
@@ -344,7 +362,9 @@ module.exports = function (db) {
       // ── 3. Ground ───────────────────────────────────────
       t = Date.now();
       const knowledge = retrieveKnowledge(triage.english || message);
-      mark('ground', llm.isEmbeddingAvailable() ? 'vector recall' : 'keyword recall (no embedding provider)', {
+      mark('ground', llm.isEmbeddingAvailable()
+        ? 'Knowledge base — semantic recall'
+        : 'Knowledge base — keyword recall', {
         matched: knowledge.length,
         articles: knowledge.map((k) => ({ id: k.id, question: k.question, relevance: k.relevance })),
       }, t);
@@ -359,7 +379,7 @@ module.exports = function (db) {
         // answer here; generating one afresh risks the model volunteering
         // a remedy alongside the redirection.
         draft = EMERGENCY_REPLY(patient_name);
-        composedBy = 'fixed safety response (no model call)';
+        composedBy = 'Fixed safety response — no model call';
       } else {
         draft = await llm.chatComplete({
           system: draftSystemPrompt({ knowledge, triage, patientName: patient_name, country }),
@@ -369,7 +389,7 @@ module.exports = function (db) {
           maxTokens: 700,
           purpose: 'draft_generation',
         });
-        composedBy = llm.resolveModel('primary');
+        composedBy = 'Drafted for a person to approve';
       }
       mark('compose', composedBy, { characters: draft.length }, t);
 
@@ -428,7 +448,7 @@ module.exports = function (db) {
         escalate: 'Escalated to a named human. Never sent automatically.',
       }[tier];
 
-      mark('decide', 'deterministic (no model call)', {
+      mark('decide', 'Deterministic rules — no model call', {
         score: confidence.score,
         breakdown: confidence.breakdown,
         tier,
@@ -584,7 +604,7 @@ module.exports = function (db) {
         question,
         ...shapeAnswer(raw),
         ms: Date.now() - started,
-        model: llm.resolveModel('brain'),
+        engine: BRAND.name,
       });
     } catch (err) {
       logger.error('Agent ask failed', { error: err.message });
@@ -687,7 +707,7 @@ module.exports = function (db) {
         ...shapeBriefing(raw),
         generated_at: new Date().toISOString(),
         ms: Date.now() - started,
-        model: llm.resolveModel('primary'),
+        engine: BRAND.name,
       });
     } catch (err) {
       logger.error('Briefing failed', { error: err.message });

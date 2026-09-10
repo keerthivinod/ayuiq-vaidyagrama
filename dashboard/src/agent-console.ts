@@ -49,11 +49,15 @@ function describeError(err: unknown): string {
 function stageRow(stage: Record<string, any>): string {
   // A stage that took no time ran no model — worth showing, because it is
   // how the emergency path proves it did not ask a model what to say.
+  //
+  // The middle column says what the stage did, not which vendor did it.
+  // "Deterministic rules — no model call" is the sentence that matters
+  // here; a model SKU never was.
   const cost = stage.ms === 0 ? 'instant' : `${stage.ms} ms`;
   return `
     <div class="agent-stage">
       <div class="agent-stage-name">${escapeHtml(stage.stage)}</div>
-      <div class="agent-stage-model">${escapeHtml(stage.model || '')}</div>
+      <div class="agent-stage-model">${escapeHtml(stage.role || '')}</div>
       <div class="agent-stage-ms">${cost}</div>
     </div>`;
 }
@@ -312,10 +316,10 @@ function emphasis(escaped: string): string {
 }
 
 /** How long the answer took, and what answered it. */
-function answerMeta(model: string, ms: number, extra?: string): string {
+function answerMeta(engine: string, ms: number, extra?: string): string {
   return `<div class="agent-answer-meta">
     <span>Read from the live record${extra ? ` · ${escapeHtml(extra)}` : ''}</span>
-    <span>${escapeHtml(model)} · ${(ms / 1000).toFixed(1)}s</span>
+    <span>${escapeHtml(engine)} · ${(ms / 1000).toFixed(1)}s</span>
   </div>`;
 }
 
@@ -338,7 +342,7 @@ function renderAnswer(res: OperationsAnswer): string {
   if (!res.structured) {
     return `<div class="agent-answer-card">
       <div class="agent-answer-body">${formatProse(res.answer)}</div>
-      ${answerMeta(res.model, res.ms)}
+      ${answerMeta(res.engine, res.ms)}
     </div>`;
   }
 
@@ -359,7 +363,7 @@ function renderAnswer(res: OperationsAnswer): string {
     ${res.headline ? `<p class="agent-answer-headline">${escapeHtml(res.headline)}</p>` : ''}
     ${items ? `<ul class="agent-records">${items}</ul>` : ''}
     ${res.note ? `<p class="agent-answer-note">${escapeHtml(res.note)}</p>` : ''}
-    ${answerMeta(res.model, res.ms)}
+    ${answerMeta(res.engine, res.ms)}
   </div>`;
 }
 
@@ -368,7 +372,7 @@ function renderHandover(res: ShiftHandover): string {
   if (!res.structured) {
     return `<div class="agent-answer-card">
       <div class="agent-answer-body">${formatProse(res.briefing)}</div>
-      ${answerMeta(res.model, res.ms)}
+      ${answerMeta(res.engine, res.ms)}
     </div>`;
   }
 
@@ -385,7 +389,7 @@ function renderHandover(res: ShiftHandover): string {
   return `<div class="agent-answer-card">
     ${res.summary ? `<p class="agent-answer-headline">${escapeHtml(res.summary)}</p>` : ''}
     <div class="agent-handover">${sections}</div>
-    ${answerMeta(res.model, res.ms, `written ${written}`)}
+    ${answerMeta(res.engine, res.ms, `written ${written}`)}
   </div>`;
 }
 
