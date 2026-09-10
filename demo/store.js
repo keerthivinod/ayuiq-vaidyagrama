@@ -52,6 +52,7 @@ const collections = {
   ROOMS: seed.buildRooms(),
   BOOKINGS: [],
   INSIGHTS: clone(seed.INSIGHTS),
+  LESSONS: clone(seed.LESSONS),
 };
 
 // ── Identifiers ─────────────────────────────────────────────
@@ -230,6 +231,7 @@ function reset() {
   collections.ROOMS = seed.buildRooms();
   collections.BOOKINGS.length = 0;
   collections.INSIGHTS = clone(seed.INSIGHTS);
+  collections.LESSONS = clone(seed.LESSONS);
   Object.keys(counters).forEach((k) => delete counters[k]);
   syncRoomStatus();
 }

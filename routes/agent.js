@@ -175,7 +175,12 @@ function parseJsonLoosely(raw) {
 // STAGE 4 — COMPOSITION
 // ─────────────────────────────────────────────────────────────
 
-function draftSystemPrompt({ knowledge, triage, patientName, country }) {
+function draftSystemPrompt({ knowledge, triage, patientName, country, patientId }) {
+  // What staff have taught the system, and had approved. Placed after the
+  // rules and explicitly subordinate to them: a learned habit changes how
+  // something is worded, never whether it may be said.
+  const lessons = require('../demo/handlers').lessonsPromptBlock(patientId);
+
   const grounding = knowledge.length
     ? knowledge.map((k) => `- ${k.question}\n  ${k.answer}`).join('\n')
     : '(no matching article — say what you cannot confirm rather than guessing)';
@@ -202,6 +207,8 @@ RULES, in order of precedence:
 
 The person is ${patientName || 'an enquirer'}${country ? ` writing from ${country}` : ''}.
 Their message reads as ${triage.sentiment || 'neutral'}.
+
+${lessons}
 
 Write only the reply body.`;
 }
@@ -374,6 +381,12 @@ module.exports = function (db) {
       let draft;
       let composedBy;
 
+      // Whose record this is, so a lesson learned about this particular
+      // patient reaches their reply and nobody else's.
+      const onFile = store.list('CASES').find(
+        (c) => patient_name && c.name.toLowerCase() === String(patient_name).toLowerCase()
+      );
+
       if (triage.medical_emergency) {
         // Not a model call. A fixed, reviewed safety response is the right
         // answer here; generating one afresh risks the model volunteering
@@ -382,7 +395,10 @@ module.exports = function (db) {
         composedBy = 'Fixed safety response — no model call';
       } else {
         draft = await llm.chatComplete({
-          system: draftSystemPrompt({ knowledge, triage, patientName: patient_name, country }),
+          system: draftSystemPrompt({
+            knowledge, triage, patientName: patient_name, country,
+            patientId: onFile ? onFile.patient_id : null,
+          }),
           user: message,
           tier: 'primary',          // Sonnet: this is the text a patient reads
           temperature: 0.6,

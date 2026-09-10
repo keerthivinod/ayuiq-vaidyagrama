@@ -643,10 +643,50 @@ const KNOWLEDGE = [
   { id: 'KB10', category: 'Treatment', question: 'Can I continue my existing medication?', answer: 'Do not stop any prescribed medication. Bring the full list; the physician will decide what continues alongside treatment.', usage_count: 26 },
 ];
 
+// ── Lessons learned from staff edits ────────────────────────
+//
+// Two already active and one waiting for review, so the screen shows the
+// loop mid-flight rather than empty. The per-patient one is what a
+// coordinator taught the system about Margaret last week.
+
+const LESSONS = [
+  {
+    id: 'LS001', scope: 'patient', kind: 'salutation',
+    patient_id: 'P001', patient_name: 'Margaret Sullivan', case_id: 'C001',
+    before: 'Dear Margaret', after: 'Dear Mrs Sullivan',
+    instruction: 'Address Margaret Sullivan as "Mrs Sullivan".',
+    evidence: 'Greeting changed from "Dear Margaret" to "Dear Mrs Sullivan".',
+    status: 'active', proposed_by: 'reception@vaidyagrama.com',
+    reviewed_by: 'admin@vaidyagrama.com',
+    created_at: ago(9), reviewed_at: ago(9), applied_count: 3,
+  },
+  {
+    id: 'LS002', scope: 'global', kind: 'sign_off',
+    patient_id: null, patient_name: null, case_id: 'C005',
+    before: 'With warm regards,\nVaidyagrama Admissions',
+    after: 'With warm regards,\nVaidyagrama Admissions\n+91 422 2364200',
+    instruction: 'Sign replies:\nWith warm regards,\nVaidyagrama Admissions\n+91 422 2364200',
+    evidence: 'The admissions number was added to the sign-off on four replies.',
+    status: 'active', proposed_by: 'patientcare@vaidyagrama.com',
+    reviewed_by: 'admin@vaidyagrama.com',
+    created_at: ago(21), reviewed_at: ago(20), applied_count: 27,
+  },
+  {
+    id: 'LS003', scope: 'global', kind: 'phrasing',
+    patient_id: null, patient_name: null, case_id: 'C002',
+    before: 'our treatments', after: 'the therapies your physician prescribes',
+    instruction: 'Prefer "the therapies your physician prescribes" over "our treatments".',
+    evidence: 'Rewritten this way on three replies in the last fortnight.',
+    status: 'proposed', proposed_by: 'patientcare@vaidyagrama.com',
+    reviewed_by: null,
+    created_at: ago(1), reviewed_at: null, applied_count: 0,
+  },
+];
+
 module.exports = {
   date, at, ago,
   CLUSTERS, buildRooms,
   CASES, DRAFTS, PAYMENTS, TAXI, VAIDYAS, CONSULTATIONS,
   OCCUPANCY, FOLLOWUPS, STAFF, NOTIFICATIONS, AUDIT,
-  TEMPLATES, AUTOMATIONS, INTEGRATIONS, SETTINGS, INSIGHTS, KNOWLEDGE,
+  TEMPLATES, AUTOMATIONS, INTEGRATIONS, SETTINGS, INSIGHTS, KNOWLEDGE, LESSONS,
 };

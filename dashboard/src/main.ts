@@ -7,7 +7,7 @@ import {
   CASES, PAYMENTS, CONSULTATIONS, TAXI_BOOKINGS,
   OCCUPANCY, FOLLOWUPS, STAFF, TEMPLATES, AUTOMATIONS,
   INTEGRATIONS, SETTINGS, INSIGHTS_DATA, AUDIT_LOGS,
-  KB_ITEMS, PATIENT_JOURNEYS, hydrate,
+  KB_ITEMS, PATIENT_JOURNEYS, LESSONS, hydrate,
   type PatientJourney,
 } from './data';
 import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
@@ -52,7 +52,7 @@ function errorPanel(message: string, retryFn?: string): string {
       background:#fdecec;border:1px solid #f5c2c2;color:#9b1c1c;
       padding:14px;border-radius:8px;font-size:13px">
       <strong>Could not load.</strong> ${escapeHtml(message)}
-      ${retryFn ? `<button class="btn btn-sm" style="margin-left:10px" onclick="${retryFn}">Retry</button>` : ''}
+      ${retryFn ? `<button class="btn btn-sm" style="margin-left:10px" data-action="${retryFn.replace(/\(\)$/, '')}">Retry</button>` : ''}
     </div>`;
 }
 
@@ -96,7 +96,7 @@ const VIEW_TITLES: Record<string, string> = {
   taxi:'Taxi Coordination', occupancy:'Occupancy & Revenue', followups:'Post-Discharge Follow-ups',
   insights:'Operational Analytics', knowledge:'Knowledge Base', templates:'Response Templates',
   automations:'Automations', staff:'Staff Management', integrations:'Integrations',
-  audit:'Audit Log', settings:'System Settings',
+  audit:'Audit Log', settings:'System Settings', lessons:'What it has learned',
 };
 
 export function navigateTo(view: string) {
@@ -126,6 +126,7 @@ function renderView(view: string): void {
     insights: renderInsights, knowledge: renderKnowledge, templates: renderTemplates,
     automations: renderAutomations, staff: renderStaff, integrations: renderIntegrations,
     audit: () => renderAuditLog(), settings: renderSettings,
+    lessons: () => { void renderLessons(); },
   };
   renders[view]?.();
 }
@@ -325,7 +326,7 @@ async function renderDashboard() {
   feed.innerHTML = ordered.length === 0
     ? '<div class="feed-item"><div class="feed-body">No open cases.</div></div>'
     : ordered.slice(0, 8).map(c => `
-      <div class="feed-item ${c.sla_breached ? 'sla-breach' : ''}" style="cursor:pointer" onclick="openCase('${escapeHtml(c.id)}')">
+      <div class="feed-item ${c.sla_breached ? 'sla-breach' : ''}" style="cursor:pointer" data-action="openCase" data-arg="${escapeHtml(c.id)}">
         <div class="feed-avatar" style="background:${avatarColour(c.id)}">${escapeHtml(initials(c.name))}</div>
         <div class="feed-body">
           <div class="feed-name">${escapeHtml(c.name)}${c.sla_breached ? ' <span class="sla-tag">SLA</span>' : ''}<span class="feed-country">${escapeHtml(c.country || '')}</span></div>
@@ -392,7 +393,7 @@ async function renderCases(filterStatus = '', filterPriority = '', filterChannel
       </tr></thead>
       <tbody>
         ${live.cases.map(c => `
-          <tr onclick="openCase('${escapeHtml(c.id)}')" class="${c.sla_breached ? 'sla-row' : ''}">
+          <tr data-action="openCase" data-arg="${escapeHtml(c.id)}" class="${c.sla_breached ? 'sla-row' : ''}">
             <td class="patient-name">
               <div style="display:flex;align-items:center;gap:8px">
                 <div class="feed-avatar" style="background:${avatarColour(c.id)};width:28px;height:28px;font-size:11px">${escapeHtml(initials(c.name))}</div>
@@ -490,9 +491,9 @@ async function renderApprovals() {
         <div class="draft-content" id="draft-view-${escapeHtml(d.id)}" style="white-space:pre-wrap">${escapeHtml(d.ai_generated_content)}</div>
         <textarea class="draft-editable" id="draft-edit-${escapeHtml(d.id)}" style="display:none">${escapeHtml(d.ai_generated_content)}</textarea>
         <div class="approval-actions">
-          <button class="btn btn-primary" onclick="approveReply('${escapeHtml(d.id)}')">Approve &amp; Send</button>
-          <button class="btn" onclick="editReply('${escapeHtml(d.id)}')">Edit Draft</button>
-          <button class="btn btn-danger" onclick="rejectReply('${escapeHtml(d.id)}')">Reject</button>
+          <button class="btn btn-primary" data-action="approveReply" data-arg="${escapeHtml(d.id)}">Approve &amp; Send</button>
+          <button class="btn" data-action="editReply" data-arg="${escapeHtml(d.id)}">Edit Draft</button>
+          <button class="btn btn-danger" data-action="rejectReply" data-arg="${escapeHtml(d.id)}">Reject</button>
         </div>
         ${reasons}
       </div>
@@ -524,6 +525,17 @@ async function renderApprovals() {
       card?.remove();
       toast(`Sent to patient via ${result.channel || 'their preferred channel'}.`);
       renderDashboard();
+
+      // Say what the edit taught, at the moment it taught it. A learning
+      // loop nobody can see is one nobody trusts.
+      const learned = result.lessons_proposed ?? [];
+      if (learned.length) {
+        toast(
+          `Noticed: ${learned[0].instruction} — waiting for your approval under ` +
+          '"What it has learned".',
+          'warning'
+        );
+      }
     } else {
       buttons.forEach(b => { b.disabled = false; });
       if (approveBtn) approveBtn.textContent = 'Approve & Send';
@@ -594,8 +606,8 @@ function renderPayments() {
         <div class="payment-conf">${p.currency}</div>
       </div>
       <div class="payment-actions">
-        <button class="btn btn-primary btn-sm" onclick="verifyPayment('${p.id}')">✅ Verify</button>
-        <button class="btn btn-danger btn-sm" onclick="rejectPayment('${p.id}')">✕ Flag</button>
+        <button class="btn btn-primary btn-sm" data-action="verifyPayment" data-arg="${p.id}">✅ Verify</button>
+        <button class="btn btn-danger btn-sm" data-action="rejectPayment" data-arg="${p.id}">✕ Flag</button>
       </div>
     </div>`).join('');
 }
@@ -865,8 +877,8 @@ function renderConsultations() {
             </td>
             <td>
               ${c.status === 'SCHEDULED' ? `
-                <button class="btn btn-sm" onclick="toast('Opening meeting link...')">🔗 Join</button>
-                <button class="btn btn-sm" onclick="toast('Marked as completed','success')">✅ Done</button>
+                <button class="btn btn-sm" data-action="toast" data-arg="Opening meeting link...">🔗 Join</button>
+                <button class="btn btn-sm" data-action="toast" data-arg="Marked as completed" data-arg2="success">✅ Done</button>
               ` : c.notes ? `<span class="consult-notes">${c.notes}</span>` : '—'}
             </td>
           </tr>`).join('')}
@@ -881,6 +893,142 @@ document.getElementById('new-consult-btn')?.addEventListener('click', () => {
 // ============================================================
 // TAXI
 // ============================================================
+
+// ============================================================
+// WHAT IT HAS LEARNED
+//
+// The review queue for lessons drawn out of staff edits. A coordinator
+// changing "Dear Margaret" to "Dear Margaret ji" is telling the system
+// something; this is where a person decides whether it was a preference
+// worth keeping, and whether it belongs to that patient or to everyone.
+//
+// Nothing on this screen is applied automatically. That is the point of
+// it — an edit alone must never change what the next patient reads.
+// ============================================================
+
+const LESSON_SCOPE_LABEL: Record<string, string> = {
+  patient: 'This patient only',
+  global: 'Everyone',
+};
+
+const LESSON_KIND_LABEL: Record<string, string> = {
+  salutation: 'How they are greeted',
+  sign_off: 'How replies are signed',
+  phrasing: 'A turn of phrase',
+  structure: 'How a reply is laid out',
+  formality: 'Register',
+};
+
+async function renderLessons() {
+  const container = document.getElementById('lessons-content')!;
+
+  // Fetched here rather than read from the hydrated copy. This queue
+  // changes as a side effect of approving a draft in another view, so a
+  // snapshot taken at sign-in is stale by the time anyone opens it.
+  let all = LESSONS;
+  try {
+    all = await endpoints.lessons();
+  } catch (err) {
+    container.innerHTML = errorPanel(describeError(err), 'renderLessons()');
+    return;
+  }
+
+  const proposed = all.filter((l) => l.status === 'proposed');
+  const active = all.filter((l) => l.status === 'active');
+  const closed = all.filter((l) => ['rejected', 'superseded', 'refused'].includes(l.status));
+
+  container.innerHTML = `
+    <div class="lesson-summary">
+      <span><strong>${proposed.length}</strong> waiting for you</span>
+      <span><strong>${active.length}</strong> in force</span>
+      <span>${closed.length} retired</span>
+    </div>
+
+    ${proposed.length ? `
+      <h3 class="lesson-heading">Waiting for review</h3>
+      <div class="lesson-list">${proposed.map(lessonCard).join('')}</div>` : `
+      <div class="journey-empty">
+        Nothing waiting. Lessons appear here when a member of staff edits a draft
+        before approving it.
+      </div>`}
+
+    ${active.length ? `
+      <h3 class="lesson-heading">In force now</h3>
+      <div class="lesson-list">${active.map(lessonCard).join('')}</div>` : ''}
+
+    ${closed.length ? `
+      <h3 class="lesson-heading">Retired</h3>
+      <div class="lesson-list">${closed.map(lessonCard).join('')}</div>` : ''}`;
+}
+
+function lessonCard(lesson: Record<string, any>): string {
+  const isProposed = lesson.status === 'proposed';
+  const scope = LESSON_SCOPE_LABEL[lesson.scope] || lesson.scope;
+
+  // The before/after is the evidence. A reviewer approving a change to what
+  // patients read should see the change, not a summary of it.
+  const diff = `
+    <div class="lesson-diff">
+      <div class="lesson-diff-side was">
+        <span class="lesson-diff-label">Agent wrote</span>
+        <p>${escapeHtml(lesson.before || '—')}</p>
+      </div>
+      <div class="lesson-diff-side now">
+        <span class="lesson-diff-label">Staff changed it to</span>
+        <p>${escapeHtml(lesson.after || '—')}</p>
+      </div>
+    </div>`;
+
+  return `
+    <div class="lesson-card ${escapeHtml(lesson.status)}">
+      <div class="lesson-card-head">
+        <span class="lesson-instruction">${escapeHtml(lesson.instruction || '')}</span>
+        <span class="lesson-scope ${escapeHtml(lesson.scope)}">${escapeHtml(scope)}</span>
+      </div>
+      <div class="lesson-meta">
+        <span>${escapeHtml(LESSON_KIND_LABEL[lesson.kind] || lesson.kind)}</span>
+        ${lesson.patient_name ? `<span>${escapeHtml(lesson.patient_name)}</span>` : ''}
+        <span>from ${escapeHtml(lesson.proposed_by || 'staff')}</span>
+        ${lesson.applied_count ? `<span>used ${lesson.applied_count} times</span>` : ''}
+        ${lesson.status === 'superseded' ? '<span>replaced by a newer lesson</span>' : ''}
+      </div>
+      ${diff}
+      ${lesson.evidence ? `<p class="lesson-evidence">${escapeHtml(lesson.evidence)}</p>` : ''}
+      ${isProposed ? `
+        <div class="lesson-actions">
+          <button class="btn btn-primary btn-sm" data-lesson-approve="${escapeHtml(lesson.id)}">
+            Use this from now on
+          </button>
+          <button class="btn btn-sm" data-lesson-reject="${escapeHtml(lesson.id)}">
+            No, ignore it
+          </button>
+        </div>` : ''}
+    </div>`;
+}
+
+document.getElementById('lessons-content')?.addEventListener('click', async (event) => {
+  const el = event.target as HTMLElement;
+  const approve = el.closest<HTMLElement>('[data-lesson-approve]');
+  const reject = el.closest<HTMLElement>('[data-lesson-reject]');
+  if (!approve && !reject) return;
+
+  const id = (approve || reject)!.dataset.lessonApprove ?? (reject as HTMLElement).dataset.lessonReject!;
+  const button = (approve || reject) as HTMLButtonElement;
+  button.disabled = true;
+
+  try {
+    await endpoints.reviewLesson(id, !!approve);
+    await refreshAndRender('lessons');
+    toast(approve
+      ? 'Learned. The next draft will use it.'
+      : 'Ignored. The agent will keep writing as it did.');
+  } catch (err) {
+    // A refusal from the server is not a failure to report as an error —
+    // it is the safety boundary doing its job, and it should say so.
+    toast(describeError(err), 'warning');
+    button.disabled = false;
+  }
+});
 
 // ============================================================
 // TAXI COORDINATION
@@ -1181,7 +1329,7 @@ function renderFollowups() {
             <td style="max-width:200px;font-size:12px">${f.content}</td>
             <td style="font-size:11px;color:var(--text-muted)">${f.forwarded_to||'—'}</td>
             <td>
-              ${f.status==='PENDING' ? `<button class="btn btn-primary btn-sm" onclick="sendFollowup('${f.id}')">📤 Send</button>` : '—'}
+              ${f.status==='PENDING' ? `<button class="btn btn-primary btn-sm" data-action="sendFollowup" data-arg="${f.id}">📤 Send</button>` : '—'}
             </td>
           </tr>`).join('')}
       </tbody>
@@ -1267,8 +1415,8 @@ function renderTemplates() {
           <div class="template-subject">Subject: <em>${t.subject}</em></div>
           <div class="template-preview">${t.body.substring(0,100)}...</div>
           <div class="template-actions">
-            <button class="btn btn-sm" onclick="editTemplate('${t.id}')">✏️ Edit</button>
-            <button class="btn btn-sm" onclick="toast('Template duplicated.')">📋 Duplicate</button>
+            <button class="btn btn-sm" data-action="editTemplate" data-arg="${t.id}">✏️ Edit</button>
+            <button class="btn btn-sm" data-action="toast" data-arg="Template duplicated.">📋 Duplicate</button>
           </div>
         </div>`).join('')}
     </div>`;
@@ -1334,7 +1482,7 @@ function renderStaff() {
             <td><span class="ai-tag">${s.department}</span></td>
             <td><span class="status-pill ${s.is_active ? 'booking_confirmed' : 'closed'}">${s.is_active ? 'Active' : 'Inactive'}</span></td>
             <td>
-              <button class="btn btn-sm" onclick="toast('Staff editor for ${s.name}','warning')">✏️ Edit</button>
+              <button class="btn btn-sm" data-action="toast" data-arg="Staff editor for ${s.name}" data-arg2="warning">✏️ Edit</button>
             </td>
           </tr>`).join('')}
       </tbody>
@@ -1362,8 +1510,8 @@ function renderIntegrations() {
             </div>
           </div>
           <div class="integration-actions">
-            <button class="btn btn-sm" onclick="configureIntegration('${i.service}')">⚙️ Configure</button>
-            ${i.is_active ? `<button class="btn btn-sm" onclick="toast('Connection test passed ✅')">🔧 Test</button>` : ''}
+            <button class="btn btn-sm" data-action="configureIntegration" data-arg="${i.service}">⚙️ Configure</button>
+            ${i.is_active ? `<button class="btn btn-sm" data-action="toast" data-arg="Connection test passed ✅">🔧 Test</button>` : ''}
           </div>
         </div>`).join('')}
     </div>`;
@@ -1422,7 +1570,7 @@ function renderSettings() {
               : `<div style="display:flex;align-items:center;gap:8px">
                   <input class="setting-input" type="text" value="${s.value}" id="setting-${s.key}" />
                   ${s.unit ? `<span class="setting-unit">${s.unit}</span>` : ''}
-                  <button class="btn btn-sm" onclick="saveSetting('${s.key}',document.getElementById('setting-${s.key}').value)">Save</button>
+                  <button class="btn btn-sm" data-action="saveSetting" data-arg="${s.key}">Save</button>
                 </div>`}
           </div>
         </div>`).join('')}
@@ -1515,11 +1663,11 @@ function renderSettings() {
     <div class="modal-section">
       <div class="modal-section-title">Quick Actions</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary btn-sm" onclick="toast('Changing status...','warning')">🔄 Change Status</button>
-        <button class="btn btn-sm" onclick="navigateTo('consultations')">🩺 Book Consultation</button>
-        <button class="btn btn-sm" onclick="navigateTo('taxi')">🚕 Arrange Taxi</button>
-        <button class="btn btn-sm" onclick="navigateTo('occupancy')">🏠 Assign Room</button>
-        <button class="btn btn-sm" onclick="navigateTo('approvals')">✍️ View Drafts</button>
+        <button class="btn btn-primary btn-sm" data-action="toast" data-arg="Changing status..." data-arg2="warning">🔄 Change Status</button>
+        <button class="btn btn-sm" data-action="navigateTo" data-arg="consultations">🩺 Book Consultation</button>
+        <button class="btn btn-sm" data-action="navigateTo" data-arg="taxi">🚕 Arrange Taxi</button>
+        <button class="btn btn-sm" data-action="navigateTo" data-arg="occupancy">🏠 Assign Room</button>
+        <button class="btn btn-sm" data-action="navigateTo" data-arg="approvals">✍️ View Drafts</button>
       </div>
     </div>`;
 
@@ -1621,6 +1769,57 @@ document.getElementById('new-case-btn')?.addEventListener('click', openNewCase);
 document.getElementById('new-case-modal-close')?.addEventListener('click', closeNewCase);
 document.getElementById('new-case-modal')?.addEventListener('click', (e) => {
   if (e.target === e.currentTarget) closeNewCase();
+});
+
+// ============================================================
+// ACTION DISPATCH
+//
+// Every button in this console used to carry an inline onclick attribute.
+// None of them worked. The application sends `script-src-attr 'none'`, so
+// the browser refused to run every one of them — "Approve & Send", the
+// eight KPI tiles, verify payment, reject, edit. They rendered, they took
+// the click, and the browser silently blocked the handler.
+//
+// It went unnoticed because the automated walk-through navigates through
+// the sidebar, which was wired with addEventListener and worked fine.
+//
+// One delegated listener now serves the lot. Buttons declare what they do
+// with data-action, and the arguments with data-arg / data-arg2.
+// ============================================================
+
+const ACTIONS: Record<string, (arg?: string, arg2?: string) => void> = {
+  navigateTo: (view) => navigateTo(view!),
+  openCase: (id) => (window as any).openCase(id),
+  approveReply: (id) => (window as any).approveReply(id),
+  editReply: (id) => (window as any).editReply(id),
+  rejectReply: (id) => (window as any).rejectReply(id),
+  verifyPayment: (id) => (window as any).verifyPayment(id),
+  rejectPayment: (id) => (window as any).rejectPayment(id),
+  sendFollowup: (id) => (window as any).sendFollowup(id),
+  editTemplate: (id) => (window as any).editTemplate(id),
+  configureIntegration: (name) => (window as any).configureIntegration(name),
+  toast: (message, type) => toast(message!, (type as any) || 'success'),
+  loadNotifications: () => { void loadNotifications(); },
+  renderDashboard: () => { void renderDashboard(); },
+  renderApprovals: () => { void renderApprovals(); },
+  renderLessons: () => { void renderLessons(); },
+
+  // Reads the field beside it, which is what the inline version did.
+  saveSetting: (key) => {
+    const input = document.getElementById(`setting-${key}`) as HTMLInputElement | null;
+    (window as any).saveSetting(key, input ? input.value : '');
+  },
+};
+
+document.addEventListener('click', (event) => {
+  const el = (event.target as HTMLElement)?.closest<HTMLElement>('[data-action]');
+  if (!el) return;
+
+  const action = ACTIONS[el.dataset.action!];
+  if (!action) return;
+
+  event.preventDefault();
+  action(el.dataset.arg, el.dataset.arg2);
 });
 
 // Make navigateTo available globally for onclick handlers

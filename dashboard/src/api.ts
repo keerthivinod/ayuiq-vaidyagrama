@@ -297,6 +297,8 @@ export interface ApprovalResult {
   channel?: string;
   message_id?: string;
   was_edited: boolean;
+  /** Lessons this edit suggested. Proposals only — none are in force yet. */
+  lessons_proposed?: Array<{ id: string; scope: string; kind: string; instruction: string }>;
 }
 
 /**
@@ -375,6 +377,9 @@ export const endpoints = {
 
   consultations: () => api.get<Record<string, unknown>[]>('/operations/consultations'),
   taxi:          () => api.get<Record<string, unknown>[]>('/operations/taxi'),
+  lessons:       () => api.get<Record<string, any>[]>('/admin/lessons'),
+  reviewLesson:  (id: string, approve: boolean) =>
+    api.post<{ success: boolean; status: string }>(`/admin/lessons/${id}/review`, { approve }),
   assignDriver:  (id: string, driver_name: string, driver_phone: string) =>
     api.patch<{ success: boolean }>(`/operations/taxi/${id}`, { driver_name, driver_phone }),
 

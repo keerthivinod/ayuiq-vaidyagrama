@@ -129,6 +129,71 @@ module.exports = function (db) {
   // NOTIFICATIONS
   // ════════════════════════════════════════════════════════════
 
+  // ════════════════════════════════════════════════════════════
+  // LESSONS — what the system has learned from staff edits
+  //
+  // Nothing here is applied on the strength of an edit alone. A lesson is
+  // proposed by the edit and put in front of a person; only an approval
+  // puts it in force. The clinical boundary is enforced in
+  // learning/lessons.js and is re-checked at approval time.
+  // ════════════════════════════════════════════════════════════
+
+  router.get('/lessons', authenticate, authorise('admin:read'), async (req, res) => {
+    const { status } = req.query;
+
+    if (!db) {
+      const all = require('../mock_data').LESSONS || [];
+      return res.json(status ? all.filter((l) => l.status === status) : all);
+    }
+
+    try {
+      const params = [];
+      let query = 'SELECT * FROM learned_lessons WHERE 1=1';
+      if (status) { query += ' AND status=$1'; params.push(status); }
+      query += ' ORDER BY created_at DESC LIMIT 200';
+      res.json((await db.query(query, params)).rows);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+
+  router.post('/lessons/:id/review', authenticate, authorise('admin:write'), async (req, res) => {
+    const approve = req.body && req.body.approve === true;
+    const actor = (req.user && req.user.email) || 'Demo User';
+
+    if (!db) {
+      const result = require('../demo/handlers').reviewLesson(req.params.id, { approve, actor });
+      return res.status(result.status).json(result.body);
+    }
+
+    // The SQL path re-checks the boundary too. A lesson proposed under an
+    // older ruleset must not become active under a stricter one.
+    try {
+      const found = await db.query('SELECT * FROM learned_lessons WHERE id=$1', [req.params.id]);
+      const lesson = found.rows[0];
+      if (!lesson) return res.status(404).json({ error: 'Lesson not found' });
+
+      if (approve) {
+        const { assessLesson } = require('../learning/lessons');
+        const verdict = assessLesson(lesson);
+        if (!verdict.safe) {
+          await db.query("UPDATE learned_lessons SET status='refused' WHERE id=$1", [req.params.id]);
+          return res.status(422).json({ error: verdict.reason });
+        }
+        await db.query(
+          `UPDATE learned_lessons SET status='superseded', superseded_by=$1
+           WHERE status='active' AND kind=$2 AND scope=$3
+             AND patient_id IS NOT DISTINCT FROM $4 AND id <> $1`,
+          [lesson.id, lesson.kind, lesson.scope, lesson.patient_id]
+        );
+      }
+
+      await db.query(
+        `UPDATE learned_lessons SET status=$1, reviewed_by=$2, reviewed_at=NOW() WHERE id=$3`,
+        [approve ? 'active' : 'rejected', actor, req.params.id]
+      );
+      res.json({ success: true, status: approve ? 'active' : 'rejected' });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+
   router.get('/notifications', authenticate, authorise('admin:read'), async (req, res) => {
     const { role, unread_only } = req.query;
     if (!db) return res.json(require('../mock_data').NOTIFICATIONS || []);

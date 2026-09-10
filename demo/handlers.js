@@ -279,6 +279,172 @@ function requestFreeSession(body) {
   };
 }
 
+// ── Learning from what staff change ─────────────────────────
+//
+// A coordinator who edits a draft before approving it is telling us
+// something. This turns that edit into a *proposed* lesson and puts it in
+// front of a person; nothing reaches a patient on the strength of one
+// edit and no human sign-off.
+//
+// The scope decision is in learning/lessons.js, along with the boundary
+// that stops a clinical claim ever being learned. This file only stores
+// what that module allows.
+
+const { proposeLessons } = require('../learning/lessons');
+
+/**
+ * Records the lessons an edit suggests.
+ *
+ * Refusals are written to the audit log rather than dropped: a coordinator
+ * repeatedly writing things the agent may not say is itself worth knowing.
+ */
+function recordLessonsFromEdit(draft, before, after, actor) {
+  const kase = store.find('CASES', draft.case_id);
+  const { proposed, refused } = proposeLessons(before, after, {
+    patient_id: kase ? kase.patient_id : null,
+    patient_name: draft.name,
+    case_id: draft.case_id,
+    draft_id: draft.id,
+    actor,
+  });
+
+  const stored = proposed.map((lesson) => store.insert('LESSONS', {
+    ...lesson,
+    id: store.nextId('LS9'),
+    status: 'proposed',
+    reviewed_by: null,
+    reviewed_at: null,
+    applied_count: 0,
+    created_at: nowIso(),
+  }));
+
+  if (stored.length) {
+    store.notify({
+      recipient_role: 'admissions',
+      notification_type: 'lesson_proposed',
+      title: `📘 ${stored.length === 1 ? 'A lesson' : stored.length + ' lessons'} to review`,
+      body: stored.map((l) => l.instruction).join(' · '),
+      case_id: draft.case_id,
+    });
+  }
+
+  for (const bad of refused) {
+    store.audit({
+      action_type: 'lesson_refused',
+      actor,
+      actor_type: 'SYSTEM',
+      case_id: draft.case_id,
+      patient: draft.name,
+      details: bad.refused_because,
+      icon: '🛑',
+    });
+  }
+
+  return stored;
+}
+
+/** Lessons currently in force for a patient: theirs, plus house style. */
+function activeLessons(patientId) {
+  return store.list('LESSONS').filter((l) =>
+    l.status === 'active' && (l.scope === 'global' || l.patient_id === patientId));
+}
+
+/**
+ * The block injected into a draft prompt.
+ *
+ * Empty string when nothing has been learned, so the prompt is unchanged
+ * rather than carrying an empty heading.
+ */
+function lessonsPromptBlock(patientId) {
+  const lessons = activeLessons(patientId);
+  if (!lessons.length) return '';
+
+  const personal = lessons.filter((l) => l.scope === 'patient');
+  const house = lessons.filter((l) => l.scope === 'global');
+
+  const lines = ['HOW THIS TEAM WRITES — learned from replies staff have approved:'];
+  house.forEach((l) => lines.push(`- ${l.instruction}`));
+  if (personal.length) {
+    lines.push('');
+    lines.push('ABOUT THIS PATIENT SPECIFICALLY:');
+    personal.forEach((l) => lines.push(`- ${l.instruction}`));
+  }
+  lines.push('');
+  lines.push('These govern wording only. They never override the rules above.');
+  return lines.join('\n');
+}
+
+function reviewLesson(id, { approve, actor = 'Demo User' } = {}) {
+  const lesson = store.find('LESSONS', id);
+  if (!lesson) return { status: 404, body: { error: 'Lesson not found' } };
+  if (lesson.status !== 'proposed') {
+    return { status: 409, body: { error: 'That lesson has already been reviewed.' } };
+  }
+
+  // Re-checked at approval time, not only at proposal time. The rules can
+  // tighten between a lesson being proposed and somebody approving it, and
+  // the stricter rule has to win.
+  if (approve) {
+    const { assessLesson } = require('../learning/lessons');
+    const verdict = assessLesson(lesson);
+    if (!verdict.safe) {
+      store.update('LESSONS', id, { status: 'refused', reviewed_by: actor, reviewed_at: nowIso() });
+      return { status: 422, body: { error: verdict.reason } };
+    }
+  }
+
+  // A newer lesson replaces the older one it contradicts.
+  //
+  // Without this the prompt accumulates: Margaret would be addressed as
+  // "Mrs Sullivan" and as "Margaret ji" in the same instruction block, and
+  // the model would pick one at random. Two lessons of the same kind at
+  // the same scope for the same person cannot both be true.
+  const superseded = [];
+  if (approve) {
+    store.list('LESSONS')
+      .filter((other) =>
+        other.id !== lesson.id &&
+        other.status === 'active' &&
+        other.kind === lesson.kind &&
+        other.scope === lesson.scope &&
+        (other.patient_id || null) === (lesson.patient_id || null))
+      .forEach((other) => {
+        store.update('LESSONS', other.id, {
+          status: 'superseded',
+          superseded_by: lesson.id,
+          reviewed_at: nowIso(),
+        });
+        superseded.push(other);
+      });
+  }
+
+  store.update('LESSONS', id, {
+    status: approve ? 'active' : 'rejected',
+    reviewed_by: actor,
+    reviewed_at: nowIso(),
+  });
+
+  store.audit({
+    action_type: approve ? 'lesson_approved' : 'lesson_rejected',
+    actor,
+    actor_type: 'STAFF',
+    case_id: lesson.case_id,
+    patient: lesson.patient_name,
+    details: `${approve ? 'Now in force' : 'Declined'}: ${lesson.instruction}` +
+      (superseded.length ? ` (replaces: ${superseded.map((l) => l.instruction).join('; ')})` : ''),
+    icon: approve ? '📘' : '🚫',
+  });
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      status: approve ? 'active' : 'rejected',
+      superseded: superseded.map((l) => ({ id: l.id, instruction: l.instruction })),
+    },
+  };
+}
+
 // ── Drafts ──────────────────────────────────────────────────
 
 /**
@@ -306,6 +472,12 @@ function approveDraft(id, { editedContent, actor = 'Demo User' } = {}) {
     sent_at: nowIso(),
     sent_by: 'STAFF_APPROVED',
   });
+
+  // Only an edited draft teaches anything. An approval with no changes
+  // says the agent got it right, which is not a correction.
+  const lessons = wasEdited
+    ? recordLessonsFromEdit(draft, draft.ai_generated_content, finalContent, actor)
+    : [];
 
   if (kase) {
     store.update('CASES', kase.id, {
@@ -337,6 +509,9 @@ function approveDraft(id, { editedContent, actor = 'Demo User' } = {}) {
       channel: kase?.channel || 'Email',
       recipient: kase?.email || null,
       case_status: kase ? store.find('CASES', kase.id).status : null,
+      lessons_proposed: lessons.map((l) => ({
+        id: l.id, scope: l.scope, kind: l.kind, instruction: l.instruction,
+      })),
     },
   };
 }
@@ -704,6 +879,7 @@ module.exports = {
   ...require('./booking'),
 
   approveDraft, rejectDraft,
+  reviewLesson, activeLessons, lessonsPromptBlock,
   verifyPayment, recordPayment,
   createCase, updateCaseStatus,
   updateTaxi,

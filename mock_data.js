@@ -28,7 +28,7 @@ function expose(name) {
   'CASES', 'DRAFTS', 'PAYMENTS', 'TAXI', 'VAIDYAS', 'CONSULTATIONS',
   'OCCUPANCY', 'FOLLOWUPS', 'STAFF', 'NOTIFICATIONS', 'AUDIT',
   'TEMPLATES', 'AUTOMATIONS', 'INTEGRATIONS', 'SETTINGS', 'INSIGHTS',
-  'KNOWLEDGE', 'ROOMS', 'BOOKINGS', 'CLUSTERS',
+  'KNOWLEDGE', 'ROOMS', 'BOOKINGS', 'CLUSTERS', 'LESSONS',
 ].forEach(expose);
 
 // Derived rather than stored: the totals must follow the occupancy rows,

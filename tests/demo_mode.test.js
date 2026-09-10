@@ -556,3 +556,115 @@ describe('requests made on the public website reach the staff', () => {
     expect(store.list('NOTIFICATIONS').length).toBeGreaterThan(before);
   });
 });
+
+describe('learning from what staff change', () => {
+  const marketDraft = () => store.list('DRAFTS').find((d) => d.name === 'Margaret Sullivan');
+
+  test('an edit proposes a lesson; an unchanged approval proposes none', () => {
+    const draft = marketDraft();
+    const clean = demo.approveDraft(draft.id, { actor: 'reception@vaidyagrama.com' });
+    expect(clean.body.lessons_proposed).toHaveLength(0);
+
+    store.reset();
+    const edited = marketDraft();
+    const result = demo.approveDraft(edited.id, {
+      editedContent: edited.ai_generated_content.replace('Dear Margaret,', 'Dear Margaret ji,'),
+      actor: 'reception@vaidyagrama.com',
+    });
+    expect(result.body.lessons_proposed).toHaveLength(1);
+    expect(result.body.lessons_proposed[0].scope).toBe('patient');
+  });
+
+  test('a proposed lesson changes nothing until a person approves it', () => {
+    // The whole point of the review step: one coordinator's edit does not
+    // silently rewrite what every future patient reads.
+    const draft = marketDraft();
+    demo.approveDraft(draft.id, {
+      editedContent: draft.ai_generated_content.replace('Dear Margaret,', 'Dear Margaret ji,'),
+      actor: 'reception@vaidyagrama.com',
+    });
+    expect(demo.lessonsPromptBlock('P001')).not.toMatch(/Margaret ji/);
+
+    const pending = store.list('LESSONS').find((l) => /Margaret ji/.test(l.instruction || ''));
+    demo.reviewLesson(pending.id, { approve: true, actor: 'admin@vaidyagrama.com' });
+    expect(demo.lessonsPromptBlock('P001')).toMatch(/Margaret ji/);
+  });
+
+  test('a per-patient lesson reaches that patient and nobody else', () => {
+    const draft = marketDraft();
+    demo.approveDraft(draft.id, {
+      editedContent: draft.ai_generated_content.replace('Dear Margaret,', 'Dear Margaret ji,'),
+      actor: 'reception@vaidyagrama.com',
+    });
+    const pending = store.list('LESSONS').find((l) => /Margaret ji/.test(l.instruction || ''));
+    demo.reviewLesson(pending.id, { approve: true });
+
+    expect(demo.lessonsPromptBlock('P001')).toMatch(/Margaret ji/);
+    // Rolf Bauer in Germany must not be greeted "Rolf ji".
+    expect(demo.lessonsPromptBlock('P002')).not.toMatch(/ji/);
+  });
+
+  test('a rejected lesson is never applied', () => {
+    const draft = marketDraft();
+    demo.approveDraft(draft.id, {
+      editedContent: draft.ai_generated_content.replace('Dear Margaret,', 'Dear Maggie,'),
+      actor: 'reception@vaidyagrama.com',
+    });
+    const pending = store.list('LESSONS').find((l) => /Maggie/.test(l.instruction || ''));
+    demo.reviewLesson(pending.id, { approve: false, actor: 'admin@vaidyagrama.com' });
+
+    expect(store.find('LESSONS', pending.id).status).toBe('rejected');
+    expect(demo.lessonsPromptBlock('P001')).not.toMatch(/Maggie/);
+  });
+
+  test('a newer lesson supersedes the one it contradicts', () => {
+    // Margaret starts out addressed as "Mrs Sullivan". Both cannot be true,
+    // and a prompt holding both would leave the model to pick one.
+    expect(demo.lessonsPromptBlock('P001')).toMatch(/Mrs Sullivan/);
+
+    const draft = marketDraft();
+    demo.approveDraft(draft.id, {
+      editedContent: draft.ai_generated_content.replace('Dear Margaret,', 'Dear Margaret ji,'),
+      actor: 'reception@vaidyagrama.com',
+    });
+    const pending = store.list('LESSONS').find((l) => /Margaret ji/.test(l.instruction || ''));
+    const result = demo.reviewLesson(pending.id, { approve: true });
+
+    expect(result.body.superseded).toHaveLength(1);
+    expect(store.find('LESSONS', 'LS001').status).toBe('superseded');
+    const block = demo.lessonsPromptBlock('P001');
+    expect(block).toMatch(/Margaret ji/);
+    expect(block).not.toMatch(/Mrs Sullivan/);
+  });
+
+  test('a lesson cannot be reviewed twice', () => {
+    const pending = store.list('LESSONS').find((l) => l.status === 'proposed');
+    expect(demo.reviewLesson(pending.id, { approve: true }).status).toBe(200);
+    expect(demo.reviewLesson(pending.id, { approve: true }).status).toBe(409);
+  });
+
+  test('an edit that would teach a forbidden claim is refused and audited', () => {
+    // The coordinator gets their edit sent — we do not block the reply.
+    // What is blocked is the system learning from it.
+    const draft = marketDraft();
+    // Appended so it lands in the closing block, which is a region the
+    // system does learn from. A stray claim in the body is not extracted
+    // at all today; the sign-off is, which makes this the dangerous case.
+    const dangerous = draft.ai_generated_content + '\nYour room is confirmed and reserved.';
+
+    demo.approveDraft(draft.id, { editedContent: dangerous, actor: 'reception@vaidyagrama.com' });
+
+    const learned = store.list('LESSONS').filter((l) => /confirmed/i.test(l.after || ''));
+    expect(learned).toHaveLength(0);
+
+    const refusal = store.list('AUDIT').find((a) => a.action_type === 'lesson_refused');
+    expect(refusal).toBeDefined();
+    expect(refusal.details).toMatch(/confirmation/i);
+  });
+
+  test('house style reaches every patient', () => {
+    // The seeded sign-off lesson is global and already active.
+    expect(demo.lessonsPromptBlock('P001')).toMatch(/422 2364200/);
+    expect(demo.lessonsPromptBlock('P007')).toMatch(/422 2364200/);
+  });
+});

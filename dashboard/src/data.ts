@@ -82,6 +82,7 @@ export let INTEGRATIONS: Record<string, any>[] = [];
 export let SETTINGS: Record<string, any>[] = [];
 export let AUDIT_LOGS: Record<string, any>[] = [];
 export let KB_ITEMS: Record<string, any>[] = [];
+export let LESSONS: Record<string, any>[] = [];
 export let PATIENT_JOURNEYS: PatientJourney[] = [];
 
 export let INSIGHTS_DATA: {
@@ -461,6 +462,7 @@ export async function hydrate(): Promise<string[]> {
     load('integrations', () => endpoints.integrations(), (rows: any) => { INTEGRATIONS = (rows || []).map(adaptIntegration); }),
     load('settings', () => endpoints.settings(), (rows: any) => { SETTINGS = rows || []; }),
     load('audit log', () => endpoints.auditLogs(), (rows: any) => { AUDIT_LOGS = (rows || []).map(adaptAudit); }),
+    load('lessons', () => endpoints.lessons(), (rows: any) => { LESSONS = rows || []; }),
     load('knowledge base', () => endpoints.knowledgeBase(), (rows: any) => {
       KB_ITEMS = (Array.isArray(rows) ? rows : []).map(adaptKnowledge);
     }),
