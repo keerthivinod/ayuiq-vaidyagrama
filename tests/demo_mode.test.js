@@ -457,3 +457,102 @@ describe('the journey view has something to search on', () => {
     expect(spaced.length).toBeGreaterThan(0);
   });
 });
+
+describe('requests made on the public website reach the staff', () => {
+  // Both of these returned `{ success: true }` and a reference number
+  // from demo mode while storing nothing. The patient saw a confirmation;
+  // no queue, case, audit line or notification ever knew about it.
+
+  test('a consultation request files a case and a scheduled consultation', () => {
+    const cases = store.list('CASES').length;
+    const consultations = store.list('CONSULTATIONS').length;
+
+    const { status, body } = demo.requestConsultation({
+      guest_name: 'Lars Andersen',
+      guest_email: 'lars@example.dk',
+      guest_phone: '+45 20 11 22 33',
+      guest_country: 'Denmark',
+      doctor_id: 'V001',
+      consultation_type_id: 'INITIAL',
+      consultation_date: iso(12),
+      start_time: '09:30',
+    }, 'VG-TEST-1');
+
+    expect(status).toBe(200);
+    expect(store.list('CASES')).toHaveLength(cases + 1);
+    expect(store.list('CONSULTATIONS')).toHaveLength(consultations + 1);
+
+    const filed = store.find('CASES', body.case_id);
+    expect(filed.status).toBe('consultation_scheduled');
+    expect(filed.channel).toBe('WEBSITE_FORM');
+
+    const booked = store.list('CONSULTATIONS').find((c) => c.case_id === filed.id);
+    expect(booked.vaidya_name).toBe('Vaidya Devan Nair');
+    expect(booked.status).toBe('SCHEDULED');
+  });
+
+  test('the fee comes from the catalogue, never from the request', () => {
+    // A client-supplied fee would let a caller book at any price.
+    const { body } = demo.requestConsultation({
+      guest_name: 'Fee Tamperer',
+      guest_email: 'tamper@example.com',
+      doctor_id: 'V001',
+      consultation_type_id: 'INITIAL',
+      consultation_date: iso(5),
+      start_time: '10:00',
+      fee: 1,
+    }, 'VG-TEST-2');
+
+    const booked = store.list('CONSULTATIONS').find((c) => c.case_id === body.case_id);
+    expect(booked.fee).toBe(1000);
+  });
+
+  test('a free chat is filed as an enquiry with a follow-up, not as a consultation', () => {
+    // It is deliberately not a consultation: no diagnosis, no fee. But it
+    // must still land somewhere a person will look.
+    const consultations = store.list('CONSULTATIONS').length;
+    const { body } = demo.requestFreeSession({
+      guest_name: 'Meera Krishnan',
+      guest_email: 'meera@example.in',
+      health_issue_summary: 'Recurring digestive trouble',
+    });
+
+    expect(store.list('CONSULTATIONS')).toHaveLength(consultations);
+
+    const task = store.list('FOLLOWUPS').find((f) => f.case_id === body.case_id);
+    expect(task).toBeDefined();
+    expect(task.status).toBe('PENDING');
+    expect(task.content).toContain('Recurring digestive trouble');
+  });
+
+  test('the same person enquiring twice is one patient, not two', () => {
+    demo.requestFreeSession({
+      guest_name: 'Sofia Rossi',
+      guest_email: 'sofia@example.it',
+      health_issue_summary: 'Back pain',
+    });
+    const after = store.list('CASES').length;
+
+    const { body } = demo.requestConsultation({
+      guest_name: 'Sofia Rossi',
+      guest_email: 'SOFIA@example.it',   // same person, different casing
+      doctor_id: 'V002',
+      consultation_type_id: 'INITIAL',
+      consultation_date: iso(9),
+      start_time: '11:00',
+    }, 'VG-TEST-3');
+
+    expect(store.list('CASES')).toHaveLength(after);
+    expect(store.find('CASES', body.case_id).name).toBe('Sofia Rossi');
+  });
+
+  test('both raise a notification, so nothing waits unseen', () => {
+    const before = store.list('NOTIFICATIONS').length;
+    demo.requestFreeSession({
+      guest_name: 'Ana Silva',
+      guest_email: 'ana@example.br',
+      health_issue_summary: 'Insomnia',
+    });
+    expect(store.list('NOTIFICATIONS').length).toBeGreaterThan(before);
+  });
+});

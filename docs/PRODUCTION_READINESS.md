@@ -56,6 +56,27 @@ server logs while the console ran.
 | **"+ New Case" and its modal had no handlers**, and the form was never built | Cases arriving by phone or walk-in had no way into the system. The demo branch of `POST /cases` also returned a fabricated id and stored nothing | Form built, wired, and the demo branch now files the case, with an audit line |
 | Two copies of the view-to-renderer map had drifted | The copy used after a write was missing the agent console and approvals, so refreshing while either was open rendered nothing | Single map, one source of truth |
 
+### The public booking page
+
+Rewritten. It read as a hotel booking form, which is the exact mismatch
+the rest of the product exists to correct: a stay here is a clinical
+admission. Its content now comes from the same knowledge base the
+admissions agent answers from, so the page and the agent cannot
+contradict each other.
+
+| Defect | Consequence | Status |
+|---|---|---|
+| The demo branches of `POST /consultations` and `POST /free-sessions` **stored nothing** | A patient booked a consultation, saw a reference number, and no case, queue, audit line or notification ever knew. Staff had nothing to act on | Both file a real case, the consultation or follow-up task, an audit line and a notification |
+| Occupancy capped at **4 adults and 2 children** | A family of five could not describe itself | 1–8 adults, 0–6 children |
+| The default was **2 adults** | Single rooms were filtered out of every first search, and most patients travel alone | Defaults to 1 |
+| Country was a list of **13 plus "Other"** | Patients from the UAE and Mexico — both in our own records — had to file themselves as "Other" | All 195 countries |
+| Eight near-identical room cards | Six cottages differing only by number. Nobody chooses between Cottage 1 and Cottage 3 | Grouped by kind, with how many are free |
+| The **fourteen-night minimum was never mentioned** | A patient could search three nights, choose a cottage, submit, and only then be told a course of treatment does not fit in three nights | Stated in the hero and warned about live as the dates are entered |
+| "Complete Your Booking", "Confirm Booking — ₹91,000" | Promised something the hospital deliberately does not do at that step, then the next screen had to explain nothing was confirmed | "Request a room", "Send request" |
+| Health information collected with **no consent** | Condition and medication gathered from EU patients with nothing said about holding it | Explicit consent required before the request can be sent |
+| Nothing explained what a stay involves | Minimum stay, food, the airport, visas, companions, medication, the absence of air conditioning — none of it was on the page | Answered on the page, from the knowledge base |
+| The page needed a **CSP exception** to run its own script | `script-src 'unsafe-inline'` on a public, unauthenticated page | Script moved to `public/book.js`, no inline handlers; `/book` now runs under the strict policy. `admin_rooms.html` is the last page owing this debt |
+
 | Demo dates were built via `toISOString()` from local midnight | In India — the hospital's own timezone — **every date came out a day early**. "Arriving tomorrow" showed today | Built from local components |
 
 The last one was found by the agent itself: asked to write the shift

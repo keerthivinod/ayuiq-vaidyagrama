@@ -86,6 +86,199 @@ function createCase(body, { actor = 'Demo User' } = {}) {
   return { status: 200, body: { success: true, id: kase.id, patient_id: kase.patient_id } };
 }
 
+// ── Requests arriving from the public website ───────────────
+//
+// A consultation booked on the patient site, and the free 15-minute
+// screening chat. Both used to return `{ success: true }` from demo mode
+// and store nothing: the patient saw a reference number, and the request
+// reached no queue, no case and no audit line. Staff had nothing to act
+// on, which is precisely the failure the product exists to prevent.
+
+/** Initials for the avatar the console shows beside a name. */
+function initialsOf(name) {
+  return String(name || '?')
+    .split(/\s+/).slice(0, 2)
+    .map((word) => word[0] || '')
+    .join('')
+    .toUpperCase() || '?';
+}
+
+/**
+ * Files an admissions case for someone who has approached the village but
+ * has no case yet. Reuses an open case when the same person writes again,
+ * so a patient who books a chat and then a consultation is one patient.
+ */
+function caseForEnquirer(body, { condition, channel, priority = 'MEDIUM' }) {
+  const email = (body.guest_email || '').toLowerCase();
+  const existing = email
+    ? store.list('CASES').find(
+        (c) => (c.email || '').toLowerCase() === email && c.status !== 'closed'
+      )
+    : null;
+  if (existing) return existing;
+
+  return store.insert('CASES', {
+    id: store.nextId('C9'),
+    patient_id: store.nextId('P9'),
+    name: body.guest_name,
+    country: body.guest_country || '—',
+    city: null,
+    gender: null,
+    age: null,
+    email: body.guest_email || null,
+    phone: body.guest_phone || null,
+    health_condition: condition,
+    status: 'new_inquiry',
+    priority,
+    persona: 'CONSULTATION FIRST',
+    channel,
+    referral_source: 'WEBSITE',
+    initials: initialsOf(body.guest_name),
+    color: CASE_COLOURS[store.list('CASES').length % CASE_COLOURS.length],
+    room_number: null,
+    rate_per_day: null,
+    sla_breached: false,
+    first_response_at: null,
+    created_at: nowIso(),
+    last_message_at: nowIso(),
+    arrival_request_date: null,
+    stay_nights: null,
+  });
+}
+
+/**
+ * A consultation requested from the public site.
+ *
+ * Lands as SCHEDULED against a real vaidya and a real case, so it appears
+ * in the Consultations view, advances the case, and raises a notification
+ * for the medical team — the same consequences as the staff-side path.
+ */
+function requestConsultation(body, reference) {
+  const vaidya = store.find('VAIDYAS', body.doctor_id) ||
+    store.list('VAIDYAS').find((v) => v.name === body.doctor_name) ||
+    store.list('VAIDYAS')[0];
+
+  const kase = caseForEnquirer(body, {
+    condition: body.chief_complaint || 'Consultation requested via website',
+    channel: 'WEBSITE_FORM',
+    priority: 'HIGH',
+  });
+
+  const startTime = /^\d{2}:\d{2}/.test(String(body.start_time || ''))
+    ? body.start_time.slice(0, 5)
+    : '09:00';
+  const scheduledAt = new Date(`${body.consultation_date}T${startTime}:00`);
+
+  const consultation = store.insert('CONSULTATIONS', {
+    id: store.nextId('CON9'),
+    case_id: kase.id,
+    patient_id: kase.patient_id,
+    name: kase.name,
+    country: kase.country,
+    vaidya_id: vaidya ? vaidya.id : null,
+    vaidya_name: vaidya ? vaidya.name : 'Unassigned',
+    scheduled_at: Number.isNaN(scheduledAt.getTime()) ? nowIso() : scheduledAt.toISOString(),
+    duration_minutes: body.consultation_type_id === 'FOLLOWUP' ? 20 : 45,
+    mode: body.platform === 'WhatsApp' ? 'WHATSAPP' : 'ZOOM',
+    status: 'SCHEDULED',
+    // The fee comes from the catalogue, never from the request body. A
+    // client-supplied fee would let a caller book at any price - the same
+    // rule the SQL path enforces.
+    fee: body.consultation_type_id === 'FOLLOWUP' ? 500 : 1000,
+    fee_collected: false,
+    meeting_link: null,
+    notes: body.chief_complaint || null,
+    booking_reference: reference,
+  });
+
+  store.update('CASES', kase.id, { status: 'consultation_scheduled', last_message_at: nowIso() });
+
+  store.audit({
+    action_type: 'consultation_scheduled',
+    actor: 'Website',
+    actor_type: 'SYSTEM',
+    case_id: kase.id,
+    patient: kase.name,
+    details: `${consultation.vaidya_name} · ${body.consultation_date} ${startTime} · ref ${reference}`,
+    icon: '🩺',
+  });
+
+  store.notify({
+    recipient_role: 'medical',
+    notification_type: 'consultation_scheduled',
+    priority: 'HIGH',
+    title: `🩺 Consultation requested — ${kase.name}`,
+    body: `${consultation.vaidya_name} on ${body.consultation_date} at ${startTime}. Needs a meeting link.`,
+    case_id: kase.id,
+  });
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      reference,
+      status: 'requested',
+      case_id: kase.id,
+      vaidya: consultation.vaidya_name,
+    },
+  };
+}
+
+/**
+ * The free 15-minute screening chat.
+ *
+ * Deliberately not a consultation: no diagnosis, no prescription, no fee.
+ * It is filed as an admissions enquiry with a follow-up task, because the
+ * thing that must not happen is a request for help going unanswered.
+ */
+function requestFreeSession(body) {
+  const summary = body.health_issue_summary || body.summary || 'No summary given';
+
+  const kase = caseForEnquirer(body, {
+    condition: summary,
+    channel: 'WEBSITE_FORM',
+    priority: 'HIGH',
+  });
+
+  store.insert('FOLLOWUPS', {
+    id: store.nextId('FU9'),
+    case_id: kase.id,
+    patient_id: kase.patient_id,
+    name: kase.name,
+    country: kase.country,
+    email: kase.email,
+    followup_type: 'FREE_CHAT_REQUEST',
+    scheduled_date: new Date().toISOString().slice(0, 10),
+    status: 'PENDING',
+    content: `Free 15-minute chat requested. In their words: ${summary}`,
+    forwarded_to: 'admissions',
+  });
+
+  store.audit({
+    action_type: 'free_session_requested',
+    actor: 'Website',
+    actor_type: 'SYSTEM',
+    case_id: kase.id,
+    patient: kase.name,
+    details: 'Free 15-minute screening chat requested',
+    icon: '💬',
+  });
+
+  store.notify({
+    recipient_role: 'admissions',
+    notification_type: 'free_session_request',
+    priority: 'HIGH',
+    title: `💬 Free chat requested — ${kase.name}`,
+    body: summary.slice(0, 160),
+    case_id: kase.id,
+  });
+
+  return {
+    status: 200,
+    body: { success: true, case_id: kase.id, message: 'Request received' },
+  };
+}
+
 // ── Drafts ──────────────────────────────────────────────────
 
 /**
@@ -515,6 +708,7 @@ module.exports = {
   createCase, updateCaseStatus,
   updateTaxi,
   createConsultation, updateConsultation,
+  requestConsultation, requestFreeSession,
   updateFollowup,
   markNotificationRead, markAllNotificationsRead,
   updateSetting,

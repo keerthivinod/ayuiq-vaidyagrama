@@ -402,17 +402,17 @@ function mountRoutes() {
   const publicDir = path.join(__dirname, 'public');
   const dashboardDist = path.join(__dirname, 'dashboard', 'dist');
 
-  // ── Legacy static pages ─────────────────────────────────────
+  // ── Static pages ────────────────────────────────
   //
-  // `book.html` and `admin_rooms.html` are single-file pages that carry
-  // their behaviour in one inline <script> and a dozen inline onclick
-  // handlers. The application's script-src is 'self', which blocks both,
-  // so these pages rendered but did nothing at all when clicked.
+  // `admin_rooms.html` is still a single-file page carrying its behaviour
+  // in one inline <script> and a set of inline onclick handlers. The
+  // application's script-src is 'self', which blocks both, so without an
+  // exception the page renders and nothing responds to a click.
   //
-  // The exception is scoped to these two paths rather than relaxed
-  // globally: the API and the staff console contain no inline script and
-  // keep the strict policy. Removing this exception means rewriting both
-  // pages to use addEventListener — worth doing, and tracked as debt.
+  // The booking page no longer needs it. Its script lives in
+  // public/book.js and the page has no inline handlers, so it runs under
+  // the strict policy like the rest of the application. admin_rooms.html
+  // is the last page owing this debt.
   function allowInlineScripts(req, res, next) {
     res.setHeader(
       'Content-Security-Policy',
@@ -431,8 +431,8 @@ function mountRoutes() {
     next();
   }
 
-  app.use('/public', allowInlineScripts, express.static(publicDir));
-  app.get('/book', allowInlineScripts, (req, res) => res.sendFile(path.join(publicDir, 'book.html')));
+  app.use('/public', express.static(publicDir));
+  app.get('/book', (req, res) => res.sendFile(path.join(publicDir, 'book.html')));
   app.get('/rooms-admin', allowInlineScripts, (req, res) => res.sendFile(path.join(publicDir, 'admin_rooms.html')));
 
   if (require('fs').existsSync(dashboardDist)) {

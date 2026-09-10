@@ -475,7 +475,14 @@ function buildRouter(db) {
     }
 
     const reference = generateConsultationReference();
-    if (!db) return res.json({ success: true, reference, status: 'requested', message: 'Consultation requested (mock mode)' });
+    // Demo mode files it for real: a case, a scheduled consultation
+    // against a named vaidya, an audit line and a notification for the
+    // medical team. Returning a bare reference meant the patient saw a
+    // booking confirmation for something no one would ever act on.
+    if (!db) {
+      const result = require('../demo/handlers').requestConsultation(req.body, reference);
+      return res.status(result.status).json(result.body);
+    }
 
     const client = await db.connect();
     try {
@@ -559,7 +566,12 @@ function buildRouter(db) {
       return res.status(400).json({ error: 'guest_email is not a valid email address' });
     }
 
-    if (!db) return res.json({ success: true, message: 'Free session requested (mock mode)' });
+    // Same reasoning as the consultation path: a request for help that
+    // reaches no queue is the failure this product exists to prevent.
+    if (!db) {
+      const result = require('../demo/handlers').requestFreeSession(req.body);
+      return res.status(result.status).json(result.body);
+    }
     try {
       await db.query(
         'INSERT INTO free_sessions (guest_name, guest_email, guest_phone, health_issue_summary) VALUES ($1,$2,$3,$4)',
