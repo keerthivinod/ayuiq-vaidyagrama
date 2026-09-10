@@ -31,6 +31,9 @@ const { classifyAndScore } = require('../classifier');
 const { scoreConfidence } = require('../autonomy/confidence');
 const { config } = require('../config');
 const store = require('../demo/store');
+const { voicePromptBlock, residencyOf } = require('../house/voice');
+const { sopPromptBlock } = require('../house/sop_answers');
+const { tariffPromptBlock, tariffAge } = require('../house/tariff');
 
 /**
  * What the console attributes an answer to.
@@ -175,46 +178,70 @@ function parseJsonLoosely(raw) {
 // STAGE 4 — COMPOSITION
 // ─────────────────────────────────────────────────────────────
 
-function draftSystemPrompt({ knowledge, triage, patientName, country, patientId }) {
+function draftSystemPrompt({
+  knowledge, triage, patientName, country, patientId,
+  kind = 'first_reply', now = new Date(),
+}) {
   // What staff have taught the system, and had approved. Placed after the
   // rules and explicitly subordinate to them: a learned habit changes how
   // something is worded, never whether it may be said.
   const lessons = require('../demo/handlers').lessonsPromptBlock(patientId);
 
+  // The house's own voice, extracted from years of sent patient-relations
+  // mail. Without this the model writes competent, anonymous English that
+  // nobody at vaidyagrama would recognise as theirs.
+  const voice = voicePromptBlock({ country, kind });
+
+  // Questions this house has already settled on an answer to. Reproduced,
+  // not rewritten — see house/sop_answers.js.
+  const standing = sopPromptBlock(triage.english || '');
+
+  // The published daily band, or an instruction not to quote when it has
+  // gone stale. Staff see the same verdict; see `tariff` in the response.
+  const tariff = tariffPromptBlock({ residency: residencyOf(country), now });
+
   const grounding = knowledge.length
     ? knowledge.map((k) => `- ${k.question}\n  ${k.answer}`).join('\n')
     : '(no matching article — say what you cannot confirm rather than guessing)';
 
-  return `You write replies for the admissions desk at Vaidyagrama, a classical
+  return `You write replies for patient relations at vaidyagrama, a classical
 Ayurveda healing village near Coimbatore, Tamil Nadu. Patients are mostly
 international and often chronically unwell.
 
 WHAT YOU MAY STATE AS FACT — nothing else:
 ${grounding}
 
-RULES, in order of precedence:
+RULES, in order of precedence. These outrank everything below them,
+including the house voice and anything the team has taught you:
 1. Never diagnose, never recommend or adjust treatment, never tell anyone to
    stop or change a medication. A physician decides all of that.
-2. Never quote a price, a total, or a discount. Never confirm a room, a date
-   or a booking. Say a colleague will confirm it.
+2. Never confirm a room, a date, a booking or a payment. Say a colleague
+   will confirm it.
 3. Never claim a treatment will cure or improve a named condition.
-4. If the answer is not in the material above, say plainly that you will
+4. Never write a bank account number, IFSC, SWIFT or payment link. Payment
+   details are sent by a person, from the house's own record. A digit you
+   get wrong is somebody's money.
+5. If the answer is not in the material above, say plainly that you will
    check, rather than inventing it.
-5. Write in ${triage.language_name || 'English'} — the language they wrote in.
-6. Warm, plain, unhurried. No marketing language, no exclamation marks, no
-   emoji. Short paragraphs.
-7. Sign as "Vaidyagrama Admissions". Do not invent a staff member's name.
+6. Write in ${triage.language_name || 'English'} — the language they wrote in.
+   The house voice below is English; carry its warmth into their language
+   rather than transliterating its phrases.
 
+${tariff.block}
+
+${voice}
+${standing ? `\n${standing}\n` : ''}
 The person is ${patientName || 'an enquirer'}${country ? ` writing from ${country}` : ''}.
 Their message reads as ${triage.sentiment || 'neutral'}.
-
-${lessons}
-
+${lessons ? `\n${lessons}\n` : ''}
 Write only the reply body.`;
 }
 
+// The house greeting, but deliberately none of the house's warmth
+// afterwards: no "Namaskar!", no ellipses, no closing pleasantry. Someone
+// describing chest pain needs one instruction, not a welcome.
 const EMERGENCY_REPLY = (name) =>
-  `Dear ${name || 'friend'},
+  `Dear ${name ? `${name} ji` : 'friend'}
 
 What you describe needs urgent medical attention now — please contact your local emergency services or go to your nearest hospital immediately.
 
@@ -222,7 +249,63 @@ We are an Ayurvedic healing centre in India and cannot assess or treat an urgent
 
 Once you are safe and well, we would be glad to talk about whether a stay here could help.
 
-Vaidyagrama Admissions`;
+vaidyagrama`;
+
+// ─────────────────────────────────────────────────────────────
+// PAYMENT DETAILS NEVER COME OUT OF A MODEL
+//
+// The templates do include bank details — but a person pastes them from the
+// hospital's own record. A generated account number that is one digit wrong
+// sends a patient's advance to a stranger, and it reads as authoritative
+// either way. So the draft is checked after generation, not merely
+// instructed beforehand: an instruction is a request, and this needs to be
+// a guarantee.
+// ─────────────────────────────────────────────────────────────
+
+// Shapes specific enough to stand on their own. An IFSC is four letters,
+// a literal zero, then six alphanumerics; nothing in an English reply looks
+// like that by accident.
+const PAYMENT_DETAIL_PATTERNS = [
+  { label: 'an IFSC code', pattern: /\b[A-Z]{4}0[A-Z0-9]{6}\b/ },
+  { label: 'an IBAN', pattern: /\b[A-Z]{2}\d{2}\s?(?:[A-Z0-9]{4}\s?){2,7}[A-Z0-9]{1,4}\b/ },
+  { label: 'a payment link', pattern: /https?:\/\/\S*(pay|invoice|checkout|paypal)\S*/i },
+];
+
+// Shapes that are only suspicious in a banking context. A bare run of
+// digits is a phone number as often as an account, and "NAMASKAR" is eight
+// capital letters — the same shape as a SWIFT code. Flagging those blindly
+// would escalate every draft carrying the house signature, and a guard that
+// fires constantly is a guard staff learn to wave through.
+const BANKING_CONTEXT =
+  /\b(account|a\/c|acct|beneficiary|bank|branch|ifsc|swift|bic|iban|micr|remittance|wire|transfer\s+to)\b/i;
+
+const CONTEXTUAL_PATTERNS = [
+  { label: 'a bank account number', pattern: /\b\d{9,18}\b/ },
+  { label: 'a SWIFT/BIC code', pattern: /\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/ },
+];
+
+/**
+ * Payment identifiers a draft must not contain.
+ *
+ * Returns the labels found, so the caller can escalate and say why rather
+ * than silently editing the text a person is about to approve. Silent
+ * redaction would be worse: the coordinator would approve a reply believing
+ * they had read all of it.
+ */
+function paymentDetailsIn(text) {
+  const body = String(text || '');
+  const found = PAYMENT_DETAIL_PATTERNS
+    .filter((rule) => rule.pattern.test(body))
+    .map((rule) => rule.label);
+
+  if (BANKING_CONTEXT.test(body)) {
+    for (const rule of CONTEXTUAL_PATTERNS) {
+      if (rule.pattern.test(body) && !found.includes(rule.label)) found.push(rule.label);
+    }
+  }
+
+  return found;
+}
 
 // ─────────────────────────────────────────────────────────────
 // ROUTES
@@ -402,12 +485,28 @@ module.exports = function (db) {
           user: message,
           tier: 'primary',          // Sonnet: this is the text a patient reads
           temperature: 0.6,
-          maxTokens: 700,
+          // The house's own first reply runs to eight beats and about 500
+          // words — longer than the terse replies the old prompt produced.
+          // At 700 tokens the draft was being cut off mid-word, and a
+          // truncated reply is not a shorter reply, it is a broken one.
+          maxTokens: 1400,
           purpose: 'draft_generation',
         });
         composedBy = 'Drafted for a person to approve';
       }
-      mark('compose', composedBy, { characters: draft.length }, t);
+      // Checked on the generated text, not assumed from the instruction.
+      const leakedPaymentDetails = paymentDetailsIn(draft);
+      // Staff see the same freshness verdict the prompt did. A band the
+      // agent has quietly stopped quoting is something the desk needs to
+      // know about, not a silent degradation.
+      const tariffFreshness = tariffAge();
+      mark('compose', composedBy, {
+        characters: draft.length,
+        payment_details_found: leakedPaymentDetails,
+        tariff_as_of: tariffFreshness.as_of,
+        tariff_stale: tariffFreshness.stale,
+        tariff_age_months: tariffFreshness.months,
+      }, t);
 
       // ── 5. Decide ───────────────────────────────────────
       t = Date.now();
@@ -447,8 +546,15 @@ module.exports = function (db) {
       // `triage.degraded` means the triage step could not be read, so
       // nothing downstream of it is trustworthy — including its silence on
       // whether this is an emergency. Unknown routes to a person.
+      //
+      // A draft carrying anything that looks like payment details goes to a
+      // person too, whatever it scored. The model was told not to write
+      // them; this is what happens when it does anyway.
       const mustEscalate =
-        triage.medical_emergency === true || triage.degraded || confidence.score === 0;
+        triage.medical_emergency === true
+        || triage.degraded
+        || confidence.score === 0
+        || leakedPaymentDetails.length > 0;
 
       const tier = mustEscalate
         ? 'escalate'
@@ -810,3 +916,8 @@ function operationalSnapshot() {
       .map((n) => ({ title: n.title, priority: n.priority })),
   };
 }
+
+// Exported for tests: the payment guard is a safety boundary, so it is
+// exercised directly rather than only through a live model call.
+module.exports.paymentDetailsIn = paymentDetailsIn;
+module.exports.draftSystemPrompt = draftSystemPrompt;

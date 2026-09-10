@@ -3,10 +3,16 @@
  *
  * Two things are being held in place here.
  *
- * The first is scope. "Margaret ji" must be learned for Margaret and for
+ * The first is scope. "Mrs Sullivan" must be learned for Margaret and for
  * nobody else; a sign-off is house style and belongs to everyone. Learning
- * either at the wrong scope is worse than not learning it — a global "ji"
- * would greet a German patient in Bavaria as "Rolf ji".
+ * either at the wrong scope is worse than not learning it — a patient who
+ * asks to be "Dr Bauer" rather than "Rolf ji", learned globally, strips the
+ * honorific from every patient who values it.
+ *
+ * ("ji" itself is NOT the example here any more. The hospital's own sent
+ * mail addresses every patient that way, Indian and international alike, so
+ * it is a house default and lives in house/voice.js — see the correction
+ * note at the top of learning/lessons.js.)
  *
  * The second is the boundary. A lesson may change how something is said. It
  * may never change what is claimed. These tests exist so that a future
@@ -31,13 +37,13 @@ const CONTEXT = {
 
 const draft = (greeting, body, signOff) => `${greeting}\n\n${body}\n\n${signOff}`;
 const BODY = 'Thank you for writing to us. A physician will review what you have sent.';
-const SIGN = 'With warm regards,\nVaidyagrama Admissions';
+const SIGN = 'Yours in the service of healing,';
 
 describe('what gets learned, and for whom', () => {
   test('a greeting carrying the patient name is learned for that patient only', () => {
     const { proposed } = proposeLessons(
-      draft('Dear Margaret,', BODY, SIGN),
       draft('Dear Margaret ji,', BODY, SIGN),
+      draft('Dear Mrs Sullivan,', BODY, SIGN),
       CONTEXT
     );
 
@@ -45,14 +51,14 @@ describe('what gets learned, and for whom', () => {
     expect(lesson).toBeDefined();
     expect(lesson.scope).toBe('patient');
     expect(lesson.patient_id).toBe('P001');
-    expect(lesson.instruction).toBe('Address Margaret Sullivan as "Margaret ji".');
+    expect(lesson.instruction).toBe('Address Margaret Sullivan as "Mrs Sullivan".');
   });
 
   test('one edit is enough for a per-patient lesson', () => {
-    // Waiting for five occurrences of "Margaret ji" means never learning
+    // Waiting for five occurrences of "Mrs Sullivan" means never learning
     // it. How a person is addressed is not a matter of degree.
     const { proposed } = proposeLessons(
-      draft('Dear Margaret,', BODY, SIGN),
+      draft('Dear Margaret ji,', BODY, SIGN),
       draft('Dear Mrs Sullivan,', BODY, SIGN),
       CONTEXT
     );
@@ -72,8 +78,8 @@ describe('what gets learned, and for whom', () => {
   test('a changed sign-off is always house style', () => {
     // One patient does not get their own sign-off.
     const { proposed } = proposeLessons(
-      draft('Dear Margaret,', BODY, 'With warm regards,\nVaidyagrama Admissions'),
-      draft('Dear Margaret,', BODY, 'Warm regards,\nAdmissions Team\n+91 422 2364200'),
+      draft('Dear Margaret ji,', BODY, 'Yours in the service of healing,'),
+      draft('Dear Margaret ji,', BODY, 'With warm regards,\nvaidyagrama\n+91 9585527525'),
       CONTEXT
     );
     const lesson = proposed.find((l) => l.kind === 'sign_off');
@@ -90,8 +96,8 @@ describe('what gets learned, and for whom', () => {
   test('every proposal carries the evidence it came from', () => {
     // A reviewer approving a lesson has to see what produced it.
     const { proposed } = proposeLessons(
-      draft('Dear Margaret,', BODY, SIGN),
       draft('Dear Margaret ji,', BODY, SIGN),
+      draft('Dear Mrs Sullivan,', BODY, SIGN),
       CONTEXT
     );
     for (const lesson of proposed) {

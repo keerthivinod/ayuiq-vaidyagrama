@@ -8,7 +8,7 @@
  *
  * Two scopes, and getting them the right way round is the whole problem:
  *
- *   patient — "Margaret Sullivan is addressed as 'Margaret ji'."
+ *   patient — "Margaret Sullivan is addressed as 'Mrs Sullivan'."
  *             One edit is sufficient evidence. How a particular person is
  *             addressed is not a matter of degree, and waiting for five
  *             occurrences means never learning it at all.
@@ -18,8 +18,21 @@
  *             the evidence attached and a human decides, which is a better
  *             test than any occurrence count.
  *
- * A lesson learned at the wrong scope is actively harmful: "ji" applied
- * globally would greet a German patient in Bavaria as "Rolf ji".
+ * A CORRECTION THIS MODULE ONCE GOT WRONG
+ * ---------------------------------------
+ * This file used to argue its case with "ji": a per-patient honorific that
+ * would be absurd applied globally to a German patient in Bavaria. The
+ * hospital's own sent mail says otherwise. "Dear ……… ji" opens the
+ * international template exactly as it opens the Indian one — it is the
+ * house default for everyone, and it now lives in `house/voice.js` where
+ * defaults belong.
+ *
+ * The mechanism was right and the example was wrong, which is the more
+ * dangerous way round: the reasoning looked sound because the illustration
+ * was vivid. The risk runs the other way from what was assumed. A patient
+ * who asks to be "Dr Bauer, not Rolf ji" is stating a personal preference,
+ * and learning that globally would strip the honorific from every patient
+ * who values it.
  *
  * THE BOUNDARY THAT CANNOT MOVE
  * -----------------------------

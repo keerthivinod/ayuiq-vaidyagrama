@@ -211,15 +211,23 @@ async function chatComplete(opts) {
   //
   // Retry once with more room. Doubling is enough in practice, and the
   // cap stops a pathological prompt from spending without limit.
-  if (!content && choice && choice.finish_reason === 'length') {
+  //
+  // This fires on ANY 'length' finish, not only an empty one. A reply that
+  // stops mid-word is not a shorter reply — it is a broken one, and it is
+  // more dangerous than an empty one because it looks finished. A patient
+  // letter that ends "...your age, location, occupation, lifest" reads as a
+  // mistake the hospital made, and the coordinator approving it has no
+  // signal that anything went wrong.
+  if (choice && choice.finish_reason === 'length') {
     const widened = Math.min(budget * 3, REASONING_RETRY_CEILING);
 
     if (widened > budget) {
-      logger.warn('Model spent its whole token budget reasoning — retrying with more room', {
+      logger.warn('Model ran out of room before finishing — retrying with more', {
         model,
         purpose,
         original_max_tokens: budget,
         retry_max_tokens: widened,
+        truncated_content_chars: content ? content.length : 0,
         reasoning_tokens: (choice.message && choice.message.reasoning || '').length || undefined,
       });
 
@@ -239,6 +247,15 @@ async function chatComplete(opts) {
         : `${config.ai.chat_provider} returned an empty response` +
           (reason ? ` (finish_reason: ${reason})` : '')
     );
+  }
+
+  // Content, but still cut short even after the widened retry. Not an error
+  // the caller can recover from, and not something to swallow: this is the
+  // one signal that the text about to reach a person is incomplete.
+  if (choice && choice.finish_reason === 'length') {
+    logger.error('Response is truncated — it ran out of room even after retrying', {
+      model, purpose, ceiling: REASONING_RETRY_CEILING, chars: content.length,
+    });
   }
 
   try {

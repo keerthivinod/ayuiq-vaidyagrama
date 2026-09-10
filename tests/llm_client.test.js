@@ -289,6 +289,47 @@ describe('a reasoning model that exhausts its budget', () => {
       .rejects.toThrow(/entire .* budget without finishing/i);
   });
 
+  // ── Truncation, which is the dangerous half of this ───────
+  //
+  // An empty response fails loudly and somebody investigates. A response
+  // cut off mid-word succeeds, gets filed as a draft, and reaches a
+  // coordinator looking finished — a patient letter ending "...your age,
+  // location, occupation, lifest". That is what the house voice exposed:
+  // its replies are longer than the terse ones the old prompt produced,
+  // so the 700-token budget started clipping them.
+
+  const truncated = {
+    choices: [{
+      finish_reason: 'length',
+      message: { content: 'Dear Anke ji\n\nNamaskar!\n\nYour age, occupation, lifest' },
+    }],
+    usage: { prompt_tokens: 5000, completion_tokens: 700 },
+  };
+
+  test('retries when the answer is cut off mid-word, not only when it is empty', async () => {
+    const { llm, calls } = withFakeClient([truncated, good('A complete reply.')]);
+
+    await expect(llm.chatComplete({ user: 'hello', maxTokens: 700 }))
+      .resolves.toBe('A complete reply.');
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].max_tokens).toBeGreaterThan(700);
+  });
+
+  test('never returns the truncated text when a complete one is available', async () => {
+    const { llm } = withFakeClient([truncated, good('A complete reply.')]);
+    await expect(llm.chatComplete({ user: 'hello', maxTokens: 700 }))
+      .resolves.not.toMatch(/lifest$/);
+  });
+
+  test('still returns the text when even the wider budget truncates', async () => {
+    // Returning something incomplete beats throwing away a nearly-finished
+    // letter, but it is logged at error level so it is not silent.
+    const { llm } = withFakeClient([truncated, truncated]);
+    await expect(llm.chatComplete({ user: 'hello', maxTokens: 700 }))
+      .resolves.toMatch(/Namaskar/);
+  });
+
   test('does not retry when the response is empty for some other reason', async () => {
     // Only a budget exhaustion is worth paying for a second call.
     const { llm, calls } = withFakeClient([
