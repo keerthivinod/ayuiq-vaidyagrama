@@ -228,6 +228,12 @@ function adaptTaxi(t: any) {
     pickup: t.pickup,
     flight: t.flight ?? '—',
     arrival: dateTime(t.arrival_at),
+    // Raw, alongside the formatted one. The transfer list sorts by when
+    // the aircraft lands and filters on a date range; a string reading
+    // "11 Sept 2026 · 14:30" can do neither.
+    arrivalAt: t.arrival_at ?? null,
+    arrivalDay: isoDay(t.arrival_at),
+    caseId: t.case_id ?? null,
     driver: t.driver ?? null,
     driverPhone: t.driver_phone ?? null,
     status: t.status,

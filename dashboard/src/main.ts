@@ -882,34 +882,219 @@ document.getElementById('new-consult-btn')?.addEventListener('click', () => {
 // TAXI
 // ============================================================
 
-function renderTaxi() {
-  const container = document.getElementById('taxi-content')!;
-  container.innerHTML = `<div class="taxi-grid">${TAXI_BOOKINGS.map(t => `
-    <div class="taxi-card ${t.status}">
-      <div class="taxi-card-header">
-        <div class="taxi-status-badge ${t.status}">${t.status === 'booked' ? '🚕 Booked' : t.status === 'dispatched' ? '📍 Dispatched' : '⏳ Requested'}</div>
-        <span style="font-size:11px;color:var(--text-muted)">#${t.id}</span>
-      </div>
-      <div class="taxi-patient"><strong>${t.patient}</strong> · ${t.country}<br><span style="font-size:12px;color:var(--text-muted)">${t.phone}</span></div>
-      <div class="taxi-details">
-        <div class="taxi-detail-row"><span class="taxi-detail-icon">✈️</span><span class="taxi-detail-text">${t.flight} · ${t.arrival}</span></div>
-        <div class="taxi-detail-row"><span class="taxi-detail-icon">📍</span><span class="taxi-detail-text">${t.pickup} · ${t.distance}</span></div>
-        <div class="taxi-detail-row"><span class="taxi-detail-icon">💰</span><span class="taxi-detail-text">Est. fare: ${t.fare}</span></div>
-        ${t.driver ? `<div class="taxi-detail-row driver-info"><span class="taxi-detail-icon">👤</span><span class="taxi-detail-text"><strong>${t.driver}</strong> · ${t.driverPhone}</span></div>` : ''}
-      </div>
-      <div class="taxi-actions">
-        ${t.status === 'requested' ? `
-          <button class="btn btn-primary btn-sm" onclick="assignDriver('${t.id}')">👤 Assign Driver</button>
-          <button class="btn btn-danger btn-sm" onclick="toast('Taxi cancelled','warning')">✕ Cancel</button>` :
-        t.status === 'booked' ? `
-          <button class="btn btn-gold btn-sm" onclick="dispatchTaxi('${t.id}')">📍 Dispatch Now</button>
-          <button class="btn btn-sm" onclick="toast('Reminder sent to ${t.patient}')">📱 Send Reminder</button>` :
-        `<button class="btn btn-primary btn-sm" onclick="confirmArrival('${t.id}')">✅ Confirm Arrival</button>`}
-      </div>
-    </div>`).join('')}</div>`;
+// ============================================================
+// TAXI COORDINATION
+//
+// Every transfer used to render fully open in a three-column grid: flight,
+// pickup, distance, fare, driver and every action button, all at once,
+// about 308px per booking and in no particular order.
+//
+// A transfer is now one row, and the rows are in the order that matters —
+// soonest landing first. What a coordinator scans for is on the row: who,
+// which flight, when it lands, and whether anybody is driving. The detail
+// and the actions open on click.
+// ============================================================
+
+/** Transfer ids whose detail is open. Survives a re-render. */
+const expandedTaxis = new Set<string>();
+
+const TAXI_STATUS_LABEL: Record<string, string> = {
+  requested: 'No driver yet',
+  booked: 'Driver assigned',
+  dispatched: 'On the way',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+
+interface TaxiFilters {
+  text: string;
+  status: string;
+  from: string;
+  to: string;
 }
 
-(window as any).assignDriver = async (id: string) => {
+function taxiFilters(): TaxiFilters {
+  const value = (id: string) =>
+    (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+  return {
+    text: value('taxi-search').trim().toLowerCase(),
+    status: value('taxi-status'),
+    from: value('taxi-from'),
+    to: value('taxi-to'),
+  };
+}
+
+function matchesTaxi(t: Record<string, any>, f: TaxiFilters): boolean {
+  if (f.status && t.status !== f.status) return false;
+
+  if (f.text) {
+    const digits = f.text.replace(/\D/g, '');
+    const numbers = `${t.phone || ''} ${t.driverPhone || ''}`.replace(/\D/g, '');
+    const hit =
+      String(t.patient || '').toLowerCase().includes(f.text) ||
+      String(t.flight || '').toLowerCase().includes(f.text) ||
+      String(t.driver || '').toLowerCase().includes(f.text) ||
+      String(t.pickup || '').toLowerCase().includes(f.text) ||
+      String(t.id || '').toLowerCase().includes(f.text) ||
+      (digits.length >= 3 && numbers.includes(digits));
+    if (!hit) return false;
+  }
+
+  if (f.from || f.to) {
+    const day = t.arrivalDay;
+    if (!day) return false;
+    if (f.from && day < f.from) return false;
+    if (f.to && day > f.to) return false;
+  }
+  return true;
+}
+
+function renderTaxi() {
+  const container = document.getElementById('taxi-content')!;
+  const filters = taxiFilters();
+
+  // Soonest landing first. The old grid had no order at all, so the
+  // aircraft on final approach could be in the bottom right corner.
+  const matched = TAXI_BOOKINGS
+    .filter((t) => matchesTaxi(t, filters))
+    .sort((a, b) => String(a.arrivalAt ?? '').localeCompare(String(b.arrivalAt ?? '')));
+
+  const filtering = !!(filters.text || filters.status || filters.from || filters.to);
+  const unassigned = TAXI_BOOKINGS.filter((t) => t.status === 'requested').length;
+
+  const summary = `
+    <div class="journey-summary">
+      <span><strong>${matched.length}</strong> of ${TAXI_BOOKINGS.length} ${TAXI_BOOKINGS.length === 1 ? 'transfer' : 'transfers'}</span>
+      ${unassigned ? `<span class="taxi-summary-alert">${unassigned} still without a driver</span>` : ''}
+      ${filtering ? '<span class="journey-summary-filtered">filtered</span>' : ''}
+    </div>`;
+
+  if (!matched.length) {
+    container.innerHTML = summary + `
+      <div class="journey-empty">
+        ${TAXI_BOOKINGS.length
+          ? 'No transfer matches that search. Check the spelling, or clear the filters.'
+          : 'No airport transfers on the book.'}
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = summary + `<div class="journey-list">${matched.map(t => {
+    const open = expandedTaxis.has(t.id);
+    const needsDriver = t.status === 'requested';
+
+    return `
+      <div class="journey-row taxi-row ${open ? 'open' : ''} ${needsDriver ? 'needs-driver' : ''}">
+        <button class="journey-head taxi-head" type="button" aria-expanded="${open}"
+                data-taxi-toggle="${escapeHtml(t.id)}">
+          <span class="journey-chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
+          <span class="taxi-dot ${escapeHtml(t.status)}" aria-hidden="true"></span>
+          <span class="journey-identity">
+            <span class="journey-name">${escapeHtml(t.patient)}</span>
+            <span class="journey-meta">${escapeHtml(t.country)} · ${escapeHtml(t.flight)}</span>
+          </span>
+          <span class="taxi-when">${escapeHtml(t.arrival)}</span>
+          <span class="taxi-driver ${t.driver ? '' : 'missing'}">
+            ${t.driver ? escapeHtml(t.driver) : 'No driver'}
+          </span>
+          <span class="taxi-state ${escapeHtml(t.status)}">${escapeHtml(TAXI_STATUS_LABEL[t.status] || t.status)}</span>
+        </button>
+        ${open ? taxiDetail(t) : ''}
+      </div>`;
+  }).join('')}</div>`;
+}
+
+/** The full booking, and what can be done about it. */
+function taxiDetail(t: Record<string, any>): string {
+  const facts = [
+    `<span><b>Pickup</b> ${escapeHtml(t.pickup)}</span>`,
+    t.distance ? `<span><b>Distance</b> ${escapeHtml(t.distance)}</span>` : '',
+    `<span><b>Est. fare</b> ${escapeHtml(t.fare)}</span>`,
+    `<span><b>Patient</b> ${escapeHtml(t.phone)}</span>`,
+    t.driverPhone ? `<span><b>Driver</b> ${escapeHtml(t.driverPhone)}</span>` : '',
+    `<span><b>Ref</b> ${escapeHtml(t.id)}</span>`,
+  ].filter(Boolean).join('');
+
+  // Only the action the transfer is actually ready for. Offering "Dispatch"
+  // on a booking with no driver is offering to dispatch nobody.
+  const actions = t.status === 'requested'
+    ? `<button class="btn btn-primary btn-sm" data-taxi-assign="${escapeHtml(t.id)}">Assign a driver</button>`
+    : t.status === 'booked'
+      ? `<button class="btn btn-gold btn-sm" data-taxi-dispatch="${escapeHtml(t.id)}">Dispatch now</button>
+         <button class="btn btn-sm" data-taxi-remind="${escapeHtml(t.id)}">Send the patient a reminder</button>`
+      : `<button class="btn btn-sm" data-taxi-arrived="${escapeHtml(t.id)}">Confirm arrival</button>`;
+
+  return `
+    <div class="journey-detail">
+      <div class="journey-detail-facts">${facts}</div>
+      <div class="taxi-actions-row">${actions}</div>
+    </div>`;
+}
+
+// ── Transfer controls ───────────────────────────────────────
+
+// Delegated: the rows are rebuilt on every keystroke in the search box,
+// so a listener bound to a button inside a row would not survive.
+document.getElementById('taxi-content')?.addEventListener('click', (event) => {
+  const el = event.target as HTMLElement;
+
+  const toggle = el.closest<HTMLElement>('[data-taxi-toggle]');
+  if (toggle) {
+    const id = toggle.dataset.taxiToggle!;
+    if (expandedTaxis.has(id)) expandedTaxis.delete(id);
+    else expandedTaxis.add(id);
+    renderTaxi();
+    return;
+  }
+
+  const assign = el.closest<HTMLElement>('[data-taxi-assign]');
+  if (assign) { void assignDriverTo(assign.dataset.taxiAssign!); return; }
+
+  const dispatch = el.closest<HTMLElement>('[data-taxi-dispatch]');
+  if (dispatch) { void dispatchTransfer(dispatch.dataset.taxiDispatch!); return; }
+
+  const remind = el.closest<HTMLElement>('[data-taxi-remind]');
+  if (remind) {
+    const booking = TAXI_BOOKINGS.find((t) => t.id === remind.dataset.taxiRemind);
+    toast(`Reminder sent to ${booking ? booking.patient : 'the patient'}.`);
+    return;
+  }
+
+  const arrived = el.closest<HTMLElement>('[data-taxi-arrived]');
+  if (arrived) {
+    toast('Arrival is confirmed at reception on check-in.', 'warning');
+  }
+});
+
+['taxi-search', 'taxi-status', 'taxi-from', 'taxi-to'].forEach(id => {
+  const el = document.getElementById(id);
+  el?.addEventListener('input', renderTaxi);
+  el?.addEventListener('change', renderTaxi);
+});
+
+document.getElementById('taxi-clear')?.addEventListener('click', () => {
+  ['taxi-search', 'taxi-from', 'taxi-to'].forEach(id => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (el) el.value = '';
+  });
+  const status = document.getElementById('taxi-status') as HTMLSelectElement | null;
+  if (status) status.value = '';
+  renderTaxi();
+});
+
+document.getElementById('taxi-expand-all')?.addEventListener('click', (event) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  const visible = TAXI_BOOKINGS.filter((t) => matchesTaxi(t, taxiFilters()));
+  const allOpen = visible.length > 0 && visible.every((t) => expandedTaxis.has(t.id));
+
+  if (allOpen) visible.forEach((t) => expandedTaxis.delete(t.id));
+  else visible.forEach((t) => expandedTaxis.add(t.id));
+
+  button.textContent = allOpen ? 'Expand all' : 'Collapse all';
+  renderTaxi();
+});
+
+async function assignDriverTo(id: string) {
   const name = window.prompt('Driver name');
   if (!name) return;
   const phone = window.prompt('Driver mobile number') || '';
@@ -920,9 +1105,9 @@ function renderTaxi() {
   } catch (err) {
     toast(describeError(err), 'error');
   }
-};
+}
 
-(window as any).dispatchTaxi = async (id: string) => {
+async function dispatchTransfer(id: string) {
   try {
     await endpoints.assignDriver(id, '', '');
     toast('Transfer dispatched.');
@@ -930,10 +1115,7 @@ function renderTaxi() {
   } catch (err) {
     toast(describeError(err), 'error');
   }
-};
-
-(window as any).confirmArrival = (_id: string) =>
-  toast('Arrival is confirmed at reception on check-in.', 'warning');
+}
 
 // ============================================================
 // OCCUPANCY & REVENUE

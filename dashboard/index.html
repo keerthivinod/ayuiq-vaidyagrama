@@ -341,6 +341,25 @@
           <h2>Taxi Coordination</h2>
           <p class="view-subtitle">Manage airport pickups, assign drivers, dispatch, and confirm patient arrivals.</p>
         </div>
+        <div class="filters journey-filters">
+          <input class="search-input" type="search" id="taxi-search"
+                 placeholder="Name, flight, driver or phone…" aria-label="Search transfers" />
+          <select class="filter-select" id="taxi-status" aria-label="Filter by status">
+            <option value="">All transfers</option>
+            <option value="requested">Requested — no driver</option>
+            <option value="booked">Driver assigned</option>
+            <option value="dispatched">Dispatched</option>
+            <option value="completed">Completed</option>
+          </select>
+          <label class="date-field"><span>Landing from</span>
+            <input class="filter-select" type="date" id="taxi-from" aria-label="Landing from date" />
+          </label>
+          <label class="date-field"><span>To</span>
+            <input class="filter-select" type="date" id="taxi-to" aria-label="Landing to date" />
+          </label>
+          <button class="btn btn-sm" id="taxi-clear">Clear</button>
+          <button class="btn btn-sm" id="taxi-expand-all">Expand all</button>
+        </div>
         <div id="taxi-content"></div>
       </section>
 
