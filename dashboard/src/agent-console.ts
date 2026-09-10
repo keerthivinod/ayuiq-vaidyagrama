@@ -11,7 +11,7 @@
  */
 
 import './agent-console.css';
-import { endpoints, ApiError } from './api';
+import { endpoints, ApiError, type OperationsAnswer, type ShiftHandover } from './api';
 import { escapeHtml } from './auth-ui';
 
 interface Scenario {
@@ -267,6 +267,128 @@ function shell(): string {
     </div>`;
 }
 
+// ── Presenting what the agent answers ───────────────────────
+//
+// Both panels used to print the model's reply through escapeHtml into a
+// single div. The model writes markdown, so a reader saw the syntax:
+// "Only one arrival in the next three days: **Anke Petersen** ...
+// arriving **2026-09-11**" — asterisks, ISO dates, one long line. It was
+// accurate and it read like a debug dump.
+//
+// The endpoints now return structure, and these render it. When the model
+// ignores the schema the prose fallback is rendered through the small
+// formatter below, so even the degraded path never shows raw syntax.
+
+/**
+ * The narrow slice of markdown a model actually emits in these answers:
+ * paragraphs, bullet lines, and **bold**.
+ *
+ * Escapes first and formats second, so nothing in an answer — which is
+ * derived from patient records — can become markup.
+ */
+function formatProse(text: string): string {
+  const paragraphs = escapeHtml(text.trim()).split(/\n{2,}/);
+
+  return paragraphs.map((block) => {
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    const bulleted = lines.length > 0 && lines.every((line) => /^[-*•]\s+/.test(line));
+
+    if (bulleted) {
+      const points = lines
+        .map((line) => emphasis(line.replace(/^[-*•]\s+/, '')))
+        .map((line) => `<li>${line}</li>`)
+        .join('');
+      return `<ul class="agent-answer-list">${points}</ul>`;
+    }
+    return `<p>${emphasis(lines.join('<br>'))}</p>`;
+  }).join('');
+}
+
+/** **bold** and `code`, on already-escaped text. */
+function emphasis(escaped: string): string {
+  return escaped
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+/** How long the answer took, and what answered it. */
+function answerMeta(model: string, ms: number, extra?: string): string {
+  return `<div class="agent-answer-meta">
+    <span>Read from the live record${extra ? ` · ${escapeHtml(extra)}` : ''}</span>
+    <span>${escapeHtml(model)} · ${(ms / 1000).toFixed(1)}s</span>
+  </div>`;
+}
+
+/**
+ * The waiting state.
+ *
+ * These calls take ten seconds or more — the model reads the whole
+ * operational snapshot before it answers. A bare spinner for that long
+ * reads as a hang, so it says what it is doing.
+ */
+function waitingFor(what: string): string {
+  return `<div class="agent-waiting">
+    <div class="agent-spinner"></div>
+    <span>${escapeHtml(what)}</span>
+  </div>`;
+}
+
+/** An answer to a question about today. */
+function renderAnswer(res: OperationsAnswer): string {
+  if (!res.structured) {
+    return `<div class="agent-answer-card">
+      <div class="agent-answer-body">${formatProse(res.answer)}</div>
+      ${answerMeta(res.model, res.ms)}
+    </div>`;
+  }
+
+  const items = res.items.map((item) => `
+    <li class="agent-record">
+      <div class="agent-record-head">
+        <span class="agent-record-title">${escapeHtml(item.title)}</span>
+        ${item.meta ? `<span class="agent-record-meta">${escapeHtml(item.meta)}</span>` : ''}
+      </div>
+      ${item.details.length
+        ? `<ul class="agent-record-details">${
+            item.details.map((d) => `<li>${escapeHtml(d)}</li>`).join('')
+          }</ul>`
+        : ''}
+    </li>`).join('');
+
+  return `<div class="agent-answer-card">
+    ${res.headline ? `<p class="agent-answer-headline">${escapeHtml(res.headline)}</p>` : ''}
+    ${items ? `<ul class="agent-records">${items}</ul>` : ''}
+    ${res.note ? `<p class="agent-answer-note">${escapeHtml(res.note)}</p>` : ''}
+    ${answerMeta(res.model, res.ms)}
+  </div>`;
+}
+
+/** The morning handover. */
+function renderHandover(res: ShiftHandover): string {
+  if (!res.structured) {
+    return `<div class="agent-answer-card">
+      <div class="agent-answer-body">${formatProse(res.briefing)}</div>
+      ${answerMeta(res.model, res.ms)}
+    </div>`;
+  }
+
+  const written = new Date(res.generated_at).toLocaleTimeString('en-IN', {
+    hour: '2-digit', minute: '2-digit',
+  });
+
+  const sections = res.sections.map((section, index) => `
+    <section class="agent-handover-section${index === 0 ? ' first' : ''}">
+      <h4>${escapeHtml(section.title)}</h4>
+      <ul>${section.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
+    </section>`).join('');
+
+  return `<div class="agent-answer-card">
+    ${res.summary ? `<p class="agent-answer-headline">${escapeHtml(res.summary)}</p>` : ''}
+    <div class="agent-handover">${sections}</div>
+    ${answerMeta(res.model, res.ms, `written ${written}`)}
+  </div>`;
+}
+
 // ── Behaviour ───────────────────────────────────────────────
 
 function setBusy(id: string, busy: boolean, idleLabel: string) {
@@ -328,32 +450,40 @@ function wireUp() {
   });
   document.getElementById('agent-run')?.addEventListener('click', runSimulation);
 
-  document.getElementById('agent-ask')?.addEventListener('click', async () => {
+  const askQuestion = async () => {
     const input = document.getElementById('agent-question') as HTMLInputElement;
     const target = document.getElementById('agent-answer')!;
     if (!input.value.trim()) return;
 
     setBusy('agent-ask', true, 'Ask');
-    target.innerHTML = '<div class="agent-spinner"></div>';
+    target.innerHTML = waitingFor('Reading the register…');
     try {
       const res = await endpoints.agentAsk(input.value.trim());
-      target.innerHTML = `<div class="agent-answer-body">${escapeHtml(res.answer)}</div>
-        <div class="agent-answer-meta">${escapeHtml(res.model)} · ${(res.ms / 1000).toFixed(1)}s</div>`;
+      target.innerHTML = renderAnswer(res);
     } catch (err) {
       target.innerHTML = `<div class="agent-warning">${escapeHtml(describeError(err))}</div>`;
     } finally {
       setBusy('agent-ask', false, 'Ask');
+    }
+  };
+
+  document.getElementById('agent-ask')?.addEventListener('click', askQuestion);
+
+  // Typing a question and pressing Enter is what everyone does first.
+  document.getElementById('agent-question')?.addEventListener('keydown', (event) => {
+    if ((event as KeyboardEvent).key === 'Enter') {
+      event.preventDefault();
+      void askQuestion();
     }
   });
 
   document.getElementById('agent-brief')?.addEventListener('click', async () => {
     const target = document.getElementById('agent-briefing')!;
     setBusy('agent-brief', true, "Write this morning's handover");
-    target.innerHTML = '<div class="agent-spinner"></div>';
+    target.innerHTML = waitingFor('Reading everything open right now…');
     try {
       const res = await endpoints.agentBriefing();
-      target.innerHTML = `<div class="agent-answer-body">${escapeHtml(res.briefing)}</div>
-        <div class="agent-answer-meta">${escapeHtml(res.model)} · ${(res.ms / 1000).toFixed(1)}s</div>`;
+      target.innerHTML = renderHandover(res);
     } catch (err) {
       target.innerHTML = `<div class="agent-warning">${escapeHtml(describeError(err))}</div>`;
     } finally {

@@ -299,6 +299,48 @@ export interface ApprovalResult {
   was_edited: boolean;
 }
 
+/**
+ * An answer to an operational question.
+ *
+ * `structured` false means the model ignored the schema; `answer` then
+ * holds its prose and the console renders that instead. The panel must
+ * handle both, because a fallback that renders nothing is worse than one
+ * that renders a paragraph.
+ */
+export interface AnswerItem {
+  title: string;
+  meta: string | null;
+  details: string[];
+}
+
+export interface OperationsAnswer {
+  question: string;
+  structured: boolean;
+  headline: string | null;
+  items: AnswerItem[];
+  note: string | null;
+  /** Plain-text form of the whole answer. Always present. */
+  answer: string;
+  ms: number;
+  model: string;
+}
+
+export interface HandoverSection {
+  title: string;
+  lines: string[];
+}
+
+export interface ShiftHandover {
+  structured: boolean;
+  summary: string | null;
+  sections: HandoverSection[];
+  /** Plain-text form, for copying into an email or a message. */
+  briefing: string;
+  generated_at: string;
+  ms: number;
+  model: string;
+}
+
 export const endpoints = {
   health:        () => api.get<{ status: string; mode: string; ai_provider: string }>('/health'),
   stats:         () => api.get<DashboardStats>('/dashboard/stats'),
@@ -362,9 +404,9 @@ export const endpoints = {
   agentSimulate:  (body: Record<string, unknown>) =>
     api.post<Record<string, any>>('/agent/simulate', body),
   agentAsk:       (question: string) =>
-    api.post<{ question: string; answer: string; ms: number; model: string }>('/agent/ask', { question }),
+    api.post<OperationsAnswer>('/agent/ask', { question }),
   agentBriefing:  () =>
-    api.get<{ briefing: string; generated_at: string; ms: number; model: string }>('/agent/briefing'),
+    api.get<ShiftHandover>('/agent/briefing'),
 
   demoReset:     () => api.post<{ success: boolean; message: string }>('/demo/reset', {}),
 

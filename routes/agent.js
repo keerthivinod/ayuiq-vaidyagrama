@@ -473,6 +473,90 @@ module.exports = function (db) {
   });
 
   // ── Ask a question about the hospital's current state ─────
+  /**
+   * The operations question-and-answer prompt.
+   *
+   * Asks for a small JSON envelope rather than prose. The answer used to
+   * arrive as a paragraph of markdown that the console printed verbatim,
+   * asterisks and all — "Only one arrival in the next three days:
+   * **Anke Petersen** … arriving **2026-09-11**". Correct, and it read
+   * like a debug dump rather than something a colleague had written.
+   *
+   * The shape is deliberately small — a headline, a list of records, an
+   * optional note. A large schema is a large surface for a model to get
+   * wrong, and anything unparseable falls back to prose.
+   */
+  const ASK_SYSTEM =
+    'You answer operational questions for the admissions and reception team at ' +
+    'Vaidyagrama, an Ayurvedic hospital.\n\n' +
+    'Answer ONLY from the JSON snapshot below. If it does not contain the answer, ' +
+    'say so in the headline and return no items. Never estimate, and never invent ' +
+    'a name, a figure or a date.\n\n' +
+    'Reply with JSON in exactly this shape:\n' +
+    '{\n' +
+    '  "headline": "One plain sentence that answers the question.",\n' +
+    '  "items": [\n' +
+    '    {\n' +
+    '      "title": "The person or thing — usually a patient name",\n' +
+    '      "meta": "Short context on one line, e.g. Germany · arriving Friday 11 September",\n' +
+    '      "details": ["One fact per entry, e.g. Cottage 3", "Flight LH 762, lands 14:30"]\n' +
+    '    }\n' +
+    '  ],\n' +
+    '  "note": "An optional caveat, or null."\n' +
+    '}\n\n' +
+    'How the text should read:\n' +
+    '- Dates the way staff say them: "Friday 11 September", never "2026-09-11".\n' +
+    '- Times in the hospital timezone given in the snapshot.\n' +
+    '- Amounts as Rs 91,000.\n' +
+    '- No markdown, no asterisks, no emoji, no headings. Plain sentences.\n' +
+    '- If the answer is a single number, or yes or no, put it in the headline and ' +
+    'leave items empty.\n' +
+    '- Never give clinical advice.\n\n' +
+    'CURRENT STATE:\n';
+
+  /**
+   * Normalises whatever the model returned into the response shape.
+   *
+   * A model that ignores the schema must not break the panel: an
+   * unparseable reply is passed through as prose and the console renders
+   * it as text. `answer` is always a readable plain-text version, so any
+   * caller wanting a single string still gets one.
+   */
+  function shapeAnswer(raw) {
+    const parsed = parseJsonLoosely(raw);
+
+    if (!parsed || typeof parsed.headline !== 'string') {
+      logger.warn('Operations answer did not follow the schema — falling back to prose', {
+        sample: String(raw).slice(0, 120),
+      });
+      return { structured: false, headline: null, items: [], note: null, answer: String(raw) };
+    }
+
+    const items = (Array.isArray(parsed.items) ? parsed.items : [])
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        title: String(item.title || '').trim(),
+        meta: item.meta ? String(item.meta).trim() : null,
+        details: (Array.isArray(item.details) ? item.details : [])
+          .map((detail) => String(detail).trim())
+          .filter(Boolean),
+      }))
+      .filter((item) => item.title);
+
+    const headline = parsed.headline.trim();
+    const note = parsed.note ? String(parsed.note).trim() : null;
+
+    const plain = [headline]
+      .concat(items.map((item) =>
+        '- ' + item.title +
+        (item.meta ? ' (' + item.meta + ')' : '') +
+        (item.details.length ? ': ' + item.details.join('; ') : '')))
+      .concat(note ? [note] : [])
+      .join('\n');
+
+    return { structured: true, headline, items, note, answer: plain };
+  }
+
   router.post('/ask', authenticate, async (req, res) => {
     const { question } = req.body || {};
     if (!question || String(question).trim().length < 3) {
@@ -484,22 +568,24 @@ module.exports = function (db) {
 
     try {
       const started = Date.now();
-      const answer = await llm.chatComplete({
-        system:
-          'You answer operational questions for the admissions and reception team at ' +
-          'Vaidyagrama, an Ayurvedic hospital. Answer only from the JSON snapshot ' +
-          'given below. If the snapshot does not contain the answer, say so — never ' +
-          'estimate or invent a figure. Give names, numbers and dates. Be brief: a ' +
-          'short paragraph, or a short list. No preamble.\n\n' +
-          'CURRENT STATE:\n' + JSON.stringify(operationalSnapshot()),
+      const raw = await llm.chatComplete({
+        system: ASK_SYSTEM + JSON.stringify(operationalSnapshot()),
         user: question,
         tier: 'brain',
         temperature: 0.2,
-        maxTokens: 700,
+        // JSON costs more tokens than the same answer as prose, and this
+        // model reasons before it writes anything.
+        maxTokens: 1200,
+        responseFormat: { type: 'json_object' },
         purpose: 'operations_qa',
       });
 
-      res.json({ question, answer, ms: Date.now() - started, model: llm.resolveModel('brain') });
+      res.json({
+        question,
+        ...shapeAnswer(raw),
+        ms: Date.now() - started,
+        model: llm.resolveModel('brain'),
+      });
     } catch (err) {
       logger.error('Agent ask failed', { error: err.message });
       res.status(502).json({ error: 'The AI provider could not be reached.', detail: err.message });
@@ -507,6 +593,76 @@ module.exports = function (db) {
   });
 
   // ── Shift handover, written from the current state ────────
+  /**
+   * The shift handover prompt.
+   *
+   * Sections come back as data rather than as headed prose, for the same
+   * reason as the question-and-answer panel: the console can then lay a
+   * handover out as a handover — what needs doing first, in order — rather
+   * than printing one long block of text with literal asterisks in it.
+   */
+  const BRIEFING_SYSTEM =
+    'You write the morning handover for the admissions team at Vaidyagrama, ' +
+    'an Ayurvedic hospital. Use only the JSON snapshot below.\n\n' +
+    'Reply with JSON in exactly this shape:\n' +
+    '{\n' +
+    '  "summary": "One sentence a charge nurse could read aloud at handover.",\n' +
+    '  "sections": [\n' +
+    '    { "title": "Needs you first", "lines": ["Name — what to do, and by when."] },\n' +
+    '    { "title": "In the house", "lines": ["..."] },\n' +
+    '    { "title": "Money", "lines": ["..."] },\n' +
+    '    { "title": "Watch", "lines": ["..."] }\n' +
+    '  ]\n' +
+    '}\n\n' +
+    'What belongs in each section:\n' +
+    '- Needs you first: anything overdue, breached, escalated, or arriving today ' +
+    'or tomorrow. Name the person and say what to do.\n' +
+    '- In the house: occupancy, and anyone mid-stay needing attention.\n' +
+    '- Money: payments awaiting verification.\n' +
+    '- Watch: quieter things that become urgent this week.\n\n' +
+    'Keep all four sections, in that order. If a section has nothing in it, give ' +
+    'it the single line "Nothing outstanding."\n\n' +
+    'How the text should read:\n' +
+    '- One item per line. Plain sentences, no markdown, no asterisks, no emoji.\n' +
+    '- Dates the way staff say them: "Friday 11 September", never "2026-09-11".\n' +
+    '- Amounts as Rs 91,000.\n' +
+    '- No invented facts, and never any clinical advice.\n\n' +
+    'CURRENT STATE:\n';
+
+  /** Normalises the handover, falling back to prose if the schema is ignored. */
+  function shapeBriefing(raw) {
+    const parsed = parseJsonLoosely(raw);
+
+    if (!parsed || !Array.isArray(parsed.sections)) {
+      logger.warn('Handover did not follow the schema — falling back to prose', {
+        sample: String(raw).slice(0, 120),
+      });
+      return { structured: false, summary: null, sections: [], briefing: String(raw) };
+    }
+
+    const sections = parsed.sections
+      .filter((section) => section && typeof section === 'object' && section.title)
+      .map((section) => ({
+        title: String(section.title).trim(),
+        lines: (Array.isArray(section.lines) ? section.lines : [])
+          .map((line) => String(line).trim())
+          .filter(Boolean),
+      }))
+      .filter((section) => section.lines.length);
+
+    const summary = parsed.summary ? String(parsed.summary).trim() : null;
+
+    // Kept so the handover can still be copied into an email or a WhatsApp
+    // message as one block of text.
+    const plain = (summary ? [summary, ''] : [])
+      .concat(sections.flatMap((section) =>
+        [section.title].concat(section.lines.map((line) => '  - ' + line)).concat([''])))
+      .join('\n')
+      .trim();
+
+    return { structured: true, summary, sections, briefing: plain };
+  }
+
   router.get('/briefing', authenticate, async (req, res) => {
     if (!llm.isChatAvailable()) {
       return res.status(503).json({ error: 'No AI provider is configured.', code: 'AI_NOT_CONFIGURED' });
@@ -514,32 +670,21 @@ module.exports = function (db) {
 
     try {
       const started = Date.now();
-      const briefing = await llm.chatComplete({
-        system:
-          'You write the morning handover for the admissions team at Vaidyagrama, ' +
-          'an Ayurvedic hospital. Use only the JSON snapshot below.\n\n' +
-          'Structure it as:\n' +
-          '  Needs you first — anything overdue, breached, escalated or arriving today ' +
-          'or tomorrow, each with the person\'s name and what to do.\n' +
-          '  In the house — occupancy and anyone mid-stay who needs attention.\n' +
-          '  Money — payments awaiting verification.\n' +
-          '  Watch — quieter things that will become urgent this week.\n\n' +
-          'Plain sentences, no marketing tone, no emoji, no invented facts. If a ' +
-          'section has nothing in it, write "Nothing outstanding." Never give ' +
-          'clinical advice.\n\n' +
-          'CURRENT STATE:\n' + JSON.stringify(operationalSnapshot()),
-        user: 'Write this morning\'s handover.',
+      const raw = await llm.chatComplete({
+        system: BRIEFING_SYSTEM + JSON.stringify(operationalSnapshot()),
+        user: "Write this morning's handover.",
         tier: 'primary',
         temperature: 0.3,
         // A reasoning model spends part of this budget thinking before it
         // writes anything. At 900 the whole allowance went on reasoning and
         // the endpoint returned nothing at all.
         maxTokens: 3000,
+        responseFormat: { type: 'json_object' },
         purpose: 'shift_briefing',
       });
 
       res.json({
-        briefing,
+        ...shapeBriefing(raw),
         generated_at: new Date().toISOString(),
         ms: Date.now() - started,
         model: llm.resolveModel('primary'),
