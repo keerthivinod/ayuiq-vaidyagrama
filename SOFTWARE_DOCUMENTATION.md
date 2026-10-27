@@ -432,7 +432,7 @@ Fields stored in `cases` table:
 ```bash
 # App
 NODE_ENV=development
-PORT=3000
+PORT=4817
 
 # Database (PostgreSQL)
 DATABASE_URL=postgresql://user:pass@host:5432/db

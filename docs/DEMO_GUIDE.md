@@ -14,8 +14,8 @@ npm run demo
 
 | | |
 |---|---|
-| Staff console | http://localhost:3000/ |
-| Patient booking site | http://localhost:3000/book |
+| Staff console | http://localhost:4817/ |
+| Patient booking site | http://localhost:4817/book |
 | Sign in | `admin@vaidyagrama.com` / `demo1234` |
 
 `npm run demo:reset` (or restarting) restores the starting data. Useful
@@ -38,7 +38,7 @@ needs internet and a working `OPENROUTER_API_KEY`.
 
 ### 1 · A patient books a room — 2 min
 
-Open **http://localhost:3000/book** on a second tab.
+Open **http://localhost:4817/book** on a second tab.
 
 Pick dates a month out, two adults, **Check Availability**. Real inventory
 comes back — 24 rooms across four clusters, minus whoever is in residence
@@ -160,7 +160,7 @@ work. See `docs/PRODUCTION_READINESS.md`.
 | Console shows no data | Not signed in, or the API is down. Check the terminal. |
 | Agent Console says "AI provider could not be reached" | No internet, or `OPENROUTER_API_KEY` is unset or out of credit. |
 | Data looks wrong after experimenting | `npm run demo:reset`, or restart. |
-| Port 3000 in use | `PORT=3100 npm run demo` |
+| Port 4817 in use | `PORT=4900 npm run demo` |
 | Console is blank after a code change | `npm run build:dashboard` |
 | Console opened in the wrong theme | Top-bar switch: ☀ light · ◐ system · ☾ dark |
 

@@ -35,7 +35,7 @@ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || crypto.random
 process.env.HOSPITAL_NAME = process.env.HOSPITAL_NAME || 'Vaidyagrama';
 process.env.HOSPITAL_TAGLINE = process.env.HOSPITAL_TAGLINE || 'Ayurveda Healing Village';
 
-const port = process.env.PORT || '3000';
+const port = process.env.PORT || '4817';
 const base = `http://localhost:${port}`;
 
 // ── Pre-flight ──────────────────────────────────────────────

@@ -8,7 +8,7 @@
 
 import { chromium } from 'playwright';
 
-const BASE = 'http://localhost:3000';
+const BASE = 'http://localhost:4817';
 const VIEWS = [
   'dashboard', 'cases', 'approvals', 'payments', 'journey', 'consultations',
   'taxi', 'occupancy', 'followups', 'insights', 'knowledge', 'templates',

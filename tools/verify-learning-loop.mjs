@@ -13,9 +13,9 @@ p.on('pageerror', e => errs.push('PAGE: ' + e.message));
 p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
 
 // Start from the seeded data every time, so the run is repeatable.
-await fetch('http://localhost:3000/api/v1/demo/reset', { method: 'POST' });
+await fetch('http://localhost:4817/api/v1/demo/reset', { method: 'POST' });
 
-await p.goto('http://localhost:3000', { waitUntil: 'networkidle' });
+await p.goto('http://localhost:4817', { waitUntil: 'networkidle' });
 await p.locator('input[type="email"]').first().fill('admin@vaidyagrama.com');
 await p.locator('input[type="password"]').first().fill('demo1234');
 await p.locator('button[type="submit"]').first().click();

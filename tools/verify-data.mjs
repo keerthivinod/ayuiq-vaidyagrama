@@ -10,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', e => errors.push(`PAGE ERROR: ${e.message}`));
 
-await page.goto('http://localhost:3000', { waitUntil: 'networkidle' });
+await page.goto('http://localhost:4817', { waitUntil: 'networkidle' });
 await page.locator('input[type="email"]').first().fill('admin@vaidyagrama.com');
 await page.locator('input[type="password"]').first().fill('demo1234');
 await page.locator('button[type="submit"]').first().click();

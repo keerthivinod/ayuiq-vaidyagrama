@@ -210,9 +210,9 @@ const config = {
   // ── APP ─────────────────────────────────────────────────────
   app: {
     env: optional('NODE_ENV', 'development'),
-    port: parseInt(optional('PORT', '3000')),
+    port: parseInt(optional('PORT', '4817')),
     api_version: 'v1',
-    url: optional('APP_URL', 'http://localhost:3000'),
+    url: optional('APP_URL', 'http://localhost:4817'),
     dashboard_url: optional('DASHBOARD_URL', 'http://localhost:5173'),
 
     // Serves the in-memory demo dataset instead of connecting to
@@ -419,7 +419,7 @@ const config = {
 
   // ── CORS / SECURITY ──────────────────────────────────────────
   security: {
-    cors_origins: optional('CORS_ORIGINS', 'http://localhost:5173,http://localhost:3000')
+    cors_origins: optional('CORS_ORIGINS', 'http://localhost:5173,http://localhost:4817')
       .split(',').map(s => s.trim()),
     rate_limit_window_ms: parseInt(optional('RATE_LIMIT_WINDOW_MS', '900000')), // 15 min
 

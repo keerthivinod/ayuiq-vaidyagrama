@@ -1016,7 +1016,7 @@ const booking = await checkfront.createBooking({
 ```bash
 # App
 NODE_ENV=development
-PORT=3000
+PORT=4817
 
 # Database
 DATABASE_URL=postgresql://user:pass@host:5432/db

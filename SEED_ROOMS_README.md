@@ -5,15 +5,15 @@ Quickly seed the database with multi-stage demo data to showcase the software to
 ### Quick Start (via API)
 ```
 # Seed all stages (1, 2, and 3)
-curl -X POST "http://localhost:3000/api/v1/roomsys/seed"
+curl -X POST "http://localhost:4817/api/v1/roomsys/seed"
 
 # Or specify stage:
-curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=1"
-curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=2"
-curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=3"
+curl -X POST "http://localhost:4817/api/v1/roomsys/seed?stage=1"
+curl -X POST "http://localhost:4817/api/v1/roomsys/seed?stage=2"
+curl -X POST "http://localhost:4817/api/v1/roomsys/seed?stage=3"
 
 # Reset all data
-curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=reset"
+curl -X POST "http://localhost:4817/api/v1/roomsys/seed?stage=reset"
 ```
 
 ### Stage Descriptions
@@ -44,7 +44,7 @@ curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=reset"
 ### Demo URLs
 
 1. **Guest Booking (Public)**  
-   `http://localhost:3000/book.html`
+   `http://localhost:4817/book.html`
    
    Features:
    - Book a Stay (with room selection)
@@ -52,7 +52,7 @@ curl -X POST "http://localhost:3000/api/v1/roomsys/seed?stage=reset"
    - Request Free 15-min Chat
 
 2. **Staff Admin (Internal)**  
-   `http://localhost:3000/admin_rooms.html`
+   `http://localhost:4817/admin_rooms.html`
    
    Features:
    - Dashboard with stats

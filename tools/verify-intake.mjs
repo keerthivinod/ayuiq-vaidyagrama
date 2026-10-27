@@ -16,7 +16,7 @@ const iso = d => d.toISOString().slice(0, 10);
 const soon = iso(new Date(Date.now() + 12 * 864e5));
 
 // ── Consultation, from the patient site ─────────────────────
-await site.goto('http://localhost:3000/book', { waitUntil: 'networkidle' });
+await site.goto('http://localhost:4817/book', { waitUntil: 'networkidle' });
 await site.locator('#tab-consultation').click();
 await site.waitForTimeout(1200);
 await site.selectOption('#doctorSelect', { index: 1 });
@@ -48,7 +48,7 @@ console.log('free chat submitted    :', (await site.locator('#results h2').inner
 // ── Now look for both in the staff console ──────────────────
 const console_ = await b.newPage({ viewport: { width: 1440, height: 900 } });
 console_.on('pageerror', e => errs.push('CONSOLE: ' + e.message));
-await console_.goto('http://localhost:3000', { waitUntil: 'networkidle' });
+await console_.goto('http://localhost:4817', { waitUntil: 'networkidle' });
 await console_.locator('input[type="email"]').first().fill('admin@vaidyagrama.com');
 await console_.locator('input[type="password"]').first().fill('demo1234');
 await console_.locator('button[type="submit"]').first().click();

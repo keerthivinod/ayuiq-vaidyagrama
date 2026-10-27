@@ -12,7 +12,7 @@ const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
 p.on('pageerror', e => errs.push('PAGE: ' + e.message));
 
-await p.goto('http://localhost:3000/book', { waitUntil: 'networkidle' });
+await p.goto('http://localhost:4817/book', { waitUntil: 'networkidle' });
 await p.waitForTimeout(700);
 
 // ── The selects that were arbitrarily short ─────────────────

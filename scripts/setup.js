@@ -368,7 +368,7 @@ async function fullSetup() {
   printHeader('Setup Complete');
   print('Start server: npm start', 'success');
   print(`Dashboard:    ${process.env.DASHBOARD_URL || 'http://localhost:5173'}`, 'info');
-  print(`API Health:   ${process.env.APP_URL || 'http://localhost:3000'}/api/v1/health`, 'info');
+  print(`API Health:   ${process.env.APP_URL || 'http://localhost:4817'}/api/v1/health`, 'info');
 }
 
 // ─────────────────────────────────────────────────────────────
