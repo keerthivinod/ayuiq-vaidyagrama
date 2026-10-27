@@ -22,6 +22,7 @@
 'use strict';
 
 const seed = require('./dataset');
+const { buildOutreachSeed } = require('./outreach_seed');
 
 // ── Collections ─────────────────────────────────────────────
 // Deep-cloned from the seed so a mutation during a demo cannot corrupt
@@ -53,6 +54,7 @@ const collections = {
   BOOKINGS: [],
   INSIGHTS: clone(seed.INSIGHTS),
   LESSONS: clone(seed.LESSONS),
+  ...buildOutreachSeed(),
 };
 
 // ── Identifiers ─────────────────────────────────────────────
@@ -232,6 +234,7 @@ function reset() {
   collections.BOOKINGS.length = 0;
   collections.INSIGHTS = clone(seed.INSIGHTS);
   collections.LESSONS = clone(seed.LESSONS);
+  Object.assign(collections, buildOutreachSeed());
   Object.keys(counters).forEach((k) => delete counters[k]);
   syncRoomStatus();
 }

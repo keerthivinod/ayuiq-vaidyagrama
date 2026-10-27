@@ -13,6 +13,7 @@ import {
 import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
 import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
 import { renderAgentConsole } from './agent-console';
+import { renderOutreach } from './outreach';
 import { initThemeControl } from './theme';
 
 // ============================================================
@@ -94,6 +95,7 @@ const VIEW_TITLES: Record<string, string> = {
   dashboard:'Dashboard', cases:'Case Management', approvals:'AI Draft Approvals',
   payments:'Payment Monitoring', journey:'Patient Journey', consultations:'Consultation Management',
   taxi:'Taxi Coordination', occupancy:'Occupancy & Revenue', followups:'Post-Discharge Follow-ups',
+  outreach:'Outreach & After-care',
   insights:'Operational Analytics', knowledge:'Knowledge Base', templates:'Response Templates',
   automations:'Automations', staff:'Staff Management', integrations:'Integrations',
   audit:'Audit Log', settings:'System Settings', lessons:'What it has learned',
@@ -127,6 +129,13 @@ function renderView(view: string): void {
     automations: renderAutomations, staff: renderStaff, integrations: renderIntegrations,
     audit: () => renderAuditLog(), settings: renderSettings,
     lessons: () => { void renderLessons(); },
+    outreach: () => {
+      void renderOutreach({
+        toast,
+        openCase: (id) => (window as any).openCase(id),
+        refreshNotifications: () => { void loadNotifications(); },
+      });
+    },
   };
   renders[view]?.();
 }

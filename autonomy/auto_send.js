@@ -163,32 +163,7 @@ async function sendViaEmail(recipientEmail, text, tenantId) {
     .replace(/^/, '<p>')
     .replace(/$/, '</p>');
 
-  const nodemailer = require('nodemailer');
-
-  let transporter;
-  if (config.email.provider === 'gmail' && config.email.gmail_client_id) {
-    transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        type:         'OAuth2',
-        user:         config.hospital.email_from,
-        clientId:     config.email.gmail_client_id,
-        clientSecret: config.email.gmail_client_secret,
-        refreshToken: config.email.gmail_refresh_token,
-      },
-    });
-  } else {
-    transporter = nodemailer.createTransport({
-      host:   config.email.smtp_host,
-      port:   config.email.smtp_port,
-      secure: config.email.smtp_secure,
-      auth: {
-        user: config.email.smtp_user,
-        pass: config.email.smtp_pass,
-      },
-    });
-  }
-
+  const transporter = createMailTransport();
   const subject = `${config.hospital.name} — Your Inquiry Response`;
 
   await transporter.sendMail({
@@ -200,6 +175,37 @@ async function sendViaEmail(recipientEmail, text, tenantId) {
   });
 
   return { provider_message_id: null };
+}
+
+/**
+ * The hospital's outgoing mail transport, Gmail OAuth2 or SMTP.
+ * Shared with outreach/sender.js so both paths send from the same account
+ * with the same credentials.
+ */
+function createMailTransport() {
+  const nodemailer = require('nodemailer');
+
+  if (config.email.provider === 'gmail' && config.email.gmail_client_id) {
+    return nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        type:         'OAuth2',
+        user:         config.hospital.email_from,
+        clientId:     config.email.gmail_client_id,
+        clientSecret: config.email.gmail_client_secret,
+        refreshToken: config.email.gmail_refresh_token,
+      },
+    });
+  }
+  return nodemailer.createTransport({
+    host:   config.email.smtp_host,
+    port:   config.email.smtp_port,
+    secure: config.email.smtp_secure,
+    auth: {
+      user: config.email.smtp_user,
+      pass: config.email.smtp_pass,
+    },
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -358,4 +364,4 @@ async function sendApprovedDraft(db, params) {
   return autoSend(db, params);
 }
 
-module.exports = { autoSend, sendApprovedDraft, getAutoSendStats, detectChannel };
+module.exports = { autoSend, sendApprovedDraft, getAutoSendStats, detectChannel, createMailTransport };

@@ -39,6 +39,12 @@ const PERMISSIONS = {
   'operations:read':          ['readonly', 'reception', 'medical', 'accounts', 'admissions', 'hospital_admin', 'super_admin'],
   'operations:write':         ['reception', 'medical', 'admissions', 'hospital_admin', 'super_admin'],
 
+  // Outreach & after-care. Doctors read it because after-care replies are
+  // theirs to answer; sending, importing and settings stay with admissions.
+  'outreach:read':            ['medical', 'admissions', 'hospital_admin', 'super_admin'],
+  'outreach:write':           ['admissions', 'hospital_admin', 'super_admin'],
+  'outreach:settings':        ['hospital_admin', 'super_admin'],
+
   // Admin panel
   'admin:read':               ['hospital_admin', 'super_admin'],
   'admin:write':              ['hospital_admin', 'super_admin'],

@@ -146,6 +146,13 @@ function mountRoutes() {
   app.use(`${prefix}/reports`,    apiLimiter, require('./routes/reports')(db));
   app.use(`${prefix}/notifications`, apiLimiter, require('./routes/notifications')(db));
 
+  // ── Outreach & after-care ───────────────────────────────────
+  // The unsubscribe link is mounted first and without sign-in: it is
+  // clicked from an email footer by someone who has no account here.
+  const outreachRoutes = require('./routes/outreach');
+  app.use(`${prefix}/outreach/unsubscribe`, webhookLimiter, outreachRoutes.publicRouter(db));
+  app.use(`${prefix}/outreach`, apiLimiter, outreachRoutes(db));
+
   // ── Room Management System (Replaces Checkfront) ─────────────────
   app.use(`${prefix}/roomsys`,  apiLimiter, require('./routes/room_management')(db));
 
@@ -468,17 +475,23 @@ function startScheduledTasks() {
       const {
         checkSLABreaches,
         checkUpcomingArrivals,
-        schedulePostDischargeFollowups,
         checkSilentPatients,
       } = require('./notifications');
 
       // Settled rather than all-or-nothing: one failing check must not
       // prevent the others from running for the rest of the day.
-      const [breaches, arrivals, , silent] = await Promise.all([
+      //
+      // The outreach round replaces the old seven-day discharge job, which
+      // only left admissions a reminder that a welfare email "should be
+      // sent". After-care now writes to the patient itself, and passes
+      // their reply to the doctors. It runs every 30 minutes, but the
+      // daily limits and each recipient's own sending window decide
+      // whether anything actually goes out.
+      const [breaches, arrivals, silent] = await Promise.all([
         checkSLABreaches(db),
         checkUpcomingArrivals(db),
-        schedulePostDischargeFollowups(db),
         checkSilentPatients(db),
+        require('./outreach').runOutreachCycle(db),
       ]);
       if (breaches.length > 0) logger.warn('SLA breaches detected', { count: breaches.length });
       if (arrivals.length > 0) logger.info('Upcoming arrivals notified', { count: arrivals.length });

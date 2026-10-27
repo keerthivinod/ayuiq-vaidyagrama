@@ -190,45 +190,13 @@ async function checkUpcomingArrivals(db) {
 }
 
 // ============================================================
-// POST-DISCHARGE FOLLOW-UP SCHEDULER
+// POST-DISCHARGE FOLLOW-UP
+//
+// Moved to outreach/ (the after-care track). The job that lived here
+// only created a reminder for admissions that a welfare email "should be
+// sent" seven days after discharge; nothing reached the patient, and
+// nothing they said reached a doctor.
 // ============================================================
-
-async function schedulePostDischargeFollowups(db) {
-  if (!db) return;
-
-  try {
-    // Welfare check 7 days after discharge
-    const followupDays = parseInt(process.env.AUTO_FOLLOWUP_DAYS || '7');
-    const discharged = await db.query(`
-      SELECT c.id AS case_id, c.patient_id, p.name
-      FROM cases c
-      JOIN patients p ON c.patient_id = p.id
-      WHERE c.status = 'discharged'
-        AND c.updated_at < NOW() - INTERVAL '${followupDays} days'
-        AND NOT EXISTS (
-          SELECT 1 FROM followups f
-          WHERE f.case_id = c.id AND f.followup_type = 'WELFARE_CHECK'
-        )
-    `);
-
-    for (const row of discharged.rows) {
-      await db.query(
-        `INSERT INTO followups (case_id, patient_id, followup_type, scheduled_date, content, status)
-         VALUES ($1, $2, 'WELFARE_CHECK', CURRENT_DATE, $3, 'PENDING')`,
-        [row.case_id, row.patient_id, `Welfare check follow-up for ${row.name}`]
-      );
-      await createNotification(
-        db,
-        NOTIFICATION_TYPES.FOLLOWUP_DUE,
-        `📬 Follow-up due: ${row.name}`,
-        `Welfare check email should be sent to ${row.name} (discharged ${followupDays}+ days ago).`,
-        row.case_id
-      );
-    }
-  } catch (err) {
-    logger.error('Follow-up scheduler failed', { error: err.message });
-  }
-}
 
 // ============================================================
 // SILENT PATIENT CHECK
@@ -304,6 +272,5 @@ module.exports = {
   buildUpcomingArrivalNotice,
   checkSLABreaches,
   checkUpcomingArrivals,
-  schedulePostDischargeFollowups,
   checkSilentPatients,
 };

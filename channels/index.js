@@ -97,6 +97,19 @@ async function processIncomingMessage(db, {
     await db.query('UPDATE messages SET case_id = $1 WHERE id = $2 AND case_id IS NULL', [caseId, message_id]).catch(() => {});
   }
 
+  // ── 2b. Outreach replies ──────────────────────────────────
+  // If this person is on the outreach or after-care list, their sequence
+  // stops now and the reply is routed (to the doctors, to admissions).
+  // A "stop" is honoured without drafting a reply to it — answering an
+  // unsubscribe with a sales note is exactly what we promised not to do.
+  const outreach = await require('../outreach').onInboundMessage(db, {
+    sender_id, channel, content, case_id: caseId, tenant_id,
+  });
+  if (outreach?.suppress_reply) {
+    logger.info('Channel: outreach opt-out honoured, no reply drafted', { case_id: caseId, channel });
+    return { case_id: caseId, draft_id: null, tier: 'opted_out' };
+  }
+
   // ── 3. Generate AI draft ──────────────────────────────────
   let draftResult;
   try {
