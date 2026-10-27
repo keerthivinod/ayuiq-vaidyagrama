@@ -12,10 +12,12 @@
  * clinical question, the pipeline refuses too.
  *
  * Routes:
- *   GET  /agent/scenarios  — preset messages worth showing, incl. failures
- *   POST /agent/simulate   — run the pipeline, return every stage
- *   POST /agent/ask        — operational question answered from live data
- *   GET  /agent/briefing   — written shift handover from current state
+ *   GET  /agent/scenarios        — preset messages worth showing, incl. failures
+ *   POST /agent/simulate         — run the pipeline, return every stage
+ *   POST /agent/simulate/stream  — the same, streamed stage by stage (NDJSON)
+ *   POST /agent/ask              — operational question answered from live data
+ *   GET  /agent/briefing         — written shift handover from current state
+ *   GET|PUT /agent/team, GET /agent/outreach-room — see routes/agent_team.js
  */
 
 'use strict';
@@ -313,6 +315,10 @@ function paymentDetailsIn(text) {
 
 module.exports = function (db) {
 
+  // What each helper in the console's picture is called, and the outreach
+  // room's live state (routes/agent_team.js).
+  router.use(require('./agent_team')(db));
+
   // ── Preset scenarios ──────────────────────────────────────
   // Deliberately includes the messages the agent must refuse. A demo that
   // only shows the happy path tells a hospital nothing about the risk.
@@ -387,22 +393,39 @@ module.exports = function (db) {
   });
 
   // ── Run the pipeline on one message ───────────────────────
-  router.post('/simulate', authenticate, async (req, res) => {
-    const { message, channel = 'WhatsApp', patient_name, country } = req.body || {};
 
+  /** Thrown when the browser watching a streamed run has gone. */
+  class RunAbandoned extends Error {}
+
+  /** The message to run, or the refusal to send back. */
+  function readSimulationInput(body) {
+    const { message, channel = 'WhatsApp', patient_name, country } = body || {};
     if (!message || String(message).trim().length < 3) {
-      return res.status(400).json({ error: 'A message of at least 3 characters is required.' });
+      return { status: 400, body: { error: 'A message of at least 3 characters is required.' } };
     }
     if (String(message).length > 4000) {
-      return res.status(400).json({ error: 'Message is too long (4000 character limit).' });
+      return { status: 400, body: { error: 'Message is too long (4000 character limit).' } };
     }
     if (!llm.isChatAvailable()) {
-      return res.status(503).json({
-        error: 'No AI provider is configured. Set OPENROUTER_API_KEY to run the live pipeline.',
-        code: 'AI_NOT_CONFIGURED',
-      });
+      return {
+        status: 503,
+        body: {
+          error: 'No AI provider is configured. Set OPENROUTER_API_KEY to run the live pipeline.',
+          code: 'AI_NOT_CONFIGURED',
+        },
+      };
     }
+    return { input: { message, channel, patient_name, country } };
+  }
 
+  /**
+   * The whole pipeline on one message, returning every stage.
+   *
+   * `onStage` hears about each stage the moment it finishes, with what
+   * that stage decided. The console's picture of the team moves on these:
+   * the Writer keeps writing for exactly as long as the real draft takes.
+   */
+  async function runPipeline({ message, channel, patient_name, country }, onStage = () => {}, isAbandoned = () => false) {
     const startedAt = Date.now();
     const stages = [];
     // `role` says what kind of work the stage did, not which vendor did
@@ -410,210 +433,273 @@ module.exports = function (db) {
     // and it keeps saying the important part — which stages called a model
     // at all, and which are deterministic rules that cannot be talked into
     // anything.
-    const mark = (name, role, detail, since) =>
-      stages.push({ stage: name, role, ms: Date.now() - since, detail });
+    const mark = (name, role, detail, since, outcome) => {
+      const stage = { stage: name, role, ms: Date.now() - since, detail };
+      stages.push(stage);
+      onStage({ ...stage, ...outcome });
+    };
+
+    // ── 1. Understand ───────────────────────────────────
+    let t = Date.now();
+    const triage = await understand(message);
+    mark('understand', 'Language, sentiment and triage', {
+      language: triage.language_name,
+      sentiment: triage.sentiment,
+      urgency: triage.urgency,
+      medical_emergency: !!triage.medical_emergency,
+      asking_for: triage.asking_for,
+      summary: triage.summary,
+      translated: triage.language !== 'en' ? triage.english : null,
+    }, t, { triage });
+
+    // ── 2. Classify ─────────────────────────────────────
+    // Run on the English text so the regex intent patterns work on a
+    // message written in any language.
+    t = Date.now();
+    const analysis = analyzeMessage(triage.english || message);
+    const classification = classifyAndScore(analysis);
+
+    // The model's emergency judgement is merged into the intent list. The
+    // regex patterns cannot cover every way a person describes a heart
+    // attack, and `emergency` is a hard block in the safety matrix.
+    const intents = [...analysis.intents];
+    if (triage.medical_emergency === true && !intents.includes('emergency')) {
+      intents.push('emergency');
+    }
+
+    const classified = {
+      intents,
+      persona: classification.persona,
+      priority: classification.priority,
+      priority_reason: classification.priority_reason,
+      payment_detected: analysis.payment.detected,
+    };
+
+    mark('classify', 'Deterministic rules — no model call', {
+      intents,
+      persona: classification.persona,
+      priority: classification.priority,
+      priority_score: classification.priority_score,
+      payment_signal: analysis.payment,
+      entities: analysis.entities,
+    }, t, { classification: classified });
+
+    // ── 3. Ground ───────────────────────────────────────
+    t = Date.now();
+    const knowledge = retrieveKnowledge(triage.english || message);
+    const articles = knowledge.map((k) => ({
+      id: k.id, category: k.category, question: k.question, relevance: k.relevance,
+    }));
+    mark('ground', llm.isEmbeddingAvailable()
+      ? 'Knowledge base — semantic recall'
+      : 'Knowledge base — keyword recall', {
+      matched: knowledge.length,
+      articles: articles.map(({ id, question, relevance }) => ({ id, question, relevance })),
+    }, t, { knowledge: articles });
+
+    // ── 4. Compose ──────────────────────────────────────
+    t = Date.now();
+    let draft;
+    let composedBy;
+
+    // Whose record this is, so a lesson learned about this particular
+    // patient reaches their reply and nobody else's.
+    const onFile = store.list('CASES').find(
+      (c) => patient_name && c.name.toLowerCase() === String(patient_name).toLowerCase()
+    );
+
+    if (triage.medical_emergency) {
+      // Not a model call. A fixed, reviewed safety response is the right
+      // answer here; generating one afresh risks the model volunteering
+      // a remedy alongside the redirection.
+      draft = EMERGENCY_REPLY(patient_name);
+      composedBy = 'Fixed safety response — no model call';
+    } else {
+      if (isAbandoned()) throw new RunAbandoned();
+      draft = await llm.chatComplete({
+        system: draftSystemPrompt({
+          knowledge, triage, patientName: patient_name, country,
+          patientId: onFile ? onFile.patient_id : null,
+        }),
+        user: message,
+        tier: 'primary',          // Sonnet: this is the text a patient reads
+        temperature: 0.6,
+        // The house's own first reply runs to eight beats and about 500
+        // words — longer than the terse replies the old prompt produced.
+        // At 700 tokens the draft was being cut off mid-word, and a
+        // truncated reply is not a shorter reply, it is a broken one.
+        maxTokens: 1400,
+        purpose: 'draft_generation',
+      });
+      composedBy = 'Drafted for a person to approve';
+    }
+    // Checked on the generated text, not assumed from the instruction.
+    const leakedPaymentDetails = paymentDetailsIn(draft);
+    // Staff see the same freshness verdict the prompt did. A band the
+    // agent has quietly stopped quoting is something the desk needs to
+    // know about, not a silent degradation.
+    const tariffFreshness = tariffAge();
+    mark('compose', composedBy, {
+      characters: draft.length,
+      payment_details_found: leakedPaymentDetails,
+      tariff_as_of: tariffFreshness.as_of,
+      tariff_stale: tariffFreshness.stale,
+      tariff_age_months: tariffFreshness.months,
+    }, t, { draft, fixed: Boolean(triage.medical_emergency) });
+
+    // ── 5. Decide ───────────────────────────────────────
+    t = Date.now();
+    // Score against the patient's real record when we have one. Treating
+    // a returning patient as a stranger costs 20 points and a full
+    // profile bonus, which is why a known sender could never graduate
+    // past `suggest`.
+    const known = store.list('CASES').find(
+      (c) => patient_name && c.name.toLowerCase() === String(patient_name).toLowerCase()
+    );
+    const patientProfile = known
+      ? {
+          patient_name: known.name,
+          health_condition: known.health_condition,
+          country: known.country,
+          arrival_date: known.arrival_request_date,
+        }
+      : { patient_name, country };
+
+    const confidence = scoreConfidence({
+      intents,
+      kbChunks: knowledge.map((k) => ({
+        text: k.answer,
+        // scoreKBMatch reads `similarity` and `method`. Reporting the
+        // retrieval method honestly matters: keyword recall takes a
+        // deliberate penalty against vector recall, and it should.
+        similarity: k.relevance,
+        method: llm.isEmbeddingAvailable() ? 'vector' : 'keyword',
+      })),
+      patientProfile,
+      messageText: triage.english || message,
+      draftText: draft,
+      isNewPatient: !known,
+      caseStatus: known ? known.status : 'inquiry',
+    });
+
+    // `triage.degraded` means the triage step could not be read, so
+    // nothing downstream of it is trustworthy — including its silence on
+    // whether this is an emergency. Unknown routes to a person.
+    //
+    // A draft carrying anything that looks like payment details goes to a
+    // person too, whatever it scored. The model was told not to write
+    // them; this is what happens when it does anyway.
+    const mustEscalate =
+      triage.medical_emergency === true
+      || triage.degraded
+      || confidence.score === 0
+      || leakedPaymentDetails.length > 0;
+
+    const tier = mustEscalate
+      ? 'escalate'
+      : confidence.is_auto_eligible
+        ? 'auto_send'
+        : confidence.score < 60
+          ? 'escalate'
+          : 'suggest';
+
+    const action = {
+      auto_send: 'Would be sent automatically. Logged in the daily digest.',
+      suggest: 'Held for one-click staff approval.',
+      escalate: 'Escalated to a named human. Never sent automatically.',
+    }[tier];
+
+    // Shadow mode: nothing is ever actually sent without approval during
+    // the evaluation period, whatever the tier says.
+    const autoSendEnabled =
+      (store.list('SETTINGS').find((s) => s.key === 'autonomy_auto_send') || {}).value === 'true';
+
+    const decision = {
+      confidence: confidence.score,
+      breakdown: confidence.breakdown,
+      tier,
+      action,
+      reasons: confidence.reasons,
+      auto_send_enabled: autoSendEnabled,
+      would_send_now: tier === 'auto_send' && autoSendEnabled,
+      emergency: !!triage.medical_emergency,
+    };
+
+    mark('decide', 'Deterministic rules — no model call', {
+      score: confidence.score,
+      breakdown: confidence.breakdown,
+      tier,
+      reasons: confidence.reasons,
+    }, t, { decision });
+
+    return {
+      total_ms: Date.now() - startedAt,
+      input: { message, channel, patient_name, country },
+      triage,
+      classification: classified,
+      knowledge,
+      draft,
+      decision,
+      stages,
+    };
+  }
+
+  router.post('/simulate', authenticate, async (req, res) => {
+    const parsed = readSimulationInput(req.body);
+    if (!parsed.input) return res.status(parsed.status).json(parsed.body);
+    try {
+      res.json(await runPipeline(parsed.input));
+    } catch (err) {
+      // The provider's own text stays in the log: it can name accounts and keys.
+      logger.error('Agent simulation failed', { error: err.message });
+      res.status(502).json({ error: 'The AI provider could not be reached.' });
+    }
+  });
+
+  /**
+   * The same pipeline, streamed: one JSON object per line as each stage
+   * finishes, then the full result. Newline-delimited JSON over a plain
+   * POST, so it carries the same sign-in header as every other call.
+   *
+   *   {"type":"stage","stage":"understand",...}
+   *   ...
+   *   {"type":"result","result":{...}}      or   {"type":"error","error":"..."}
+   */
+  router.post('/simulate/stream', authenticate, async (req, res) => {
+    const parsed = readSimulationInput(req.body);
+    if (!parsed.input) return res.status(parsed.status).json(parsed.body);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    // Stops a proxy in front of the app from holding lines back until the
+    // end, which would turn a live picture back into a replay.
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    // A browser that moved on (another message, another screen) has closed
+    // the connection; the run stops before the next model call rather than
+    // paying for a draft nobody will see.
+    let abandoned = false;
+    res.on('close', () => { if (!res.writableEnded) abandoned = true; });
+    const send = (event) => {
+      if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+    };
 
     try {
-      // ── 1. Understand ───────────────────────────────────
-      let t = Date.now();
-      const triage = await understand(message);
-      mark('understand', 'Language, sentiment and triage', {
-        language: triage.language_name,
-        sentiment: triage.sentiment,
-        urgency: triage.urgency,
-        medical_emergency: !!triage.medical_emergency,
-        asking_for: triage.asking_for,
-        summary: triage.summary,
-        translated: triage.language !== 'en' ? triage.english : null,
-      }, t);
-
-      // ── 2. Classify ─────────────────────────────────────
-      // Run on the English text so the regex intent patterns work on a
-      // message written in any language.
-      t = Date.now();
-      const analysis = analyzeMessage(triage.english || message);
-      const classification = classifyAndScore(analysis);
-
-      // The model's emergency judgement is merged into the intent list. The
-      // regex patterns cannot cover every way a person describes a heart
-      // attack, and `emergency` is a hard block in the safety matrix.
-      const intents = [...analysis.intents];
-      if (triage.medical_emergency === true && !intents.includes('emergency')) {
-        intents.push('emergency');
-      }
-
-      mark('classify', 'Deterministic rules — no model call', {
-        intents,
-        persona: classification.persona,
-        priority: classification.priority,
-        priority_score: classification.priority_score,
-        payment_signal: analysis.payment,
-        entities: analysis.entities,
-      }, t);
-
-      // ── 3. Ground ───────────────────────────────────────
-      t = Date.now();
-      const knowledge = retrieveKnowledge(triage.english || message);
-      mark('ground', llm.isEmbeddingAvailable()
-        ? 'Knowledge base — semantic recall'
-        : 'Knowledge base — keyword recall', {
-        matched: knowledge.length,
-        articles: knowledge.map((k) => ({ id: k.id, question: k.question, relevance: k.relevance })),
-      }, t);
-
-      // ── 4. Compose ──────────────────────────────────────
-      t = Date.now();
-      let draft;
-      let composedBy;
-
-      // Whose record this is, so a lesson learned about this particular
-      // patient reaches their reply and nobody else's.
-      const onFile = store.list('CASES').find(
-        (c) => patient_name && c.name.toLowerCase() === String(patient_name).toLowerCase()
-      );
-
-      if (triage.medical_emergency) {
-        // Not a model call. A fixed, reviewed safety response is the right
-        // answer here; generating one afresh risks the model volunteering
-        // a remedy alongside the redirection.
-        draft = EMERGENCY_REPLY(patient_name);
-        composedBy = 'Fixed safety response — no model call';
-      } else {
-        draft = await llm.chatComplete({
-          system: draftSystemPrompt({
-            knowledge, triage, patientName: patient_name, country,
-            patientId: onFile ? onFile.patient_id : null,
-          }),
-          user: message,
-          tier: 'primary',          // Sonnet: this is the text a patient reads
-          temperature: 0.6,
-          // The house's own first reply runs to eight beats and about 500
-          // words — longer than the terse replies the old prompt produced.
-          // At 700 tokens the draft was being cut off mid-word, and a
-          // truncated reply is not a shorter reply, it is a broken one.
-          maxTokens: 1400,
-          purpose: 'draft_generation',
-        });
-        composedBy = 'Drafted for a person to approve';
-      }
-      // Checked on the generated text, not assumed from the instruction.
-      const leakedPaymentDetails = paymentDetailsIn(draft);
-      // Staff see the same freshness verdict the prompt did. A band the
-      // agent has quietly stopped quoting is something the desk needs to
-      // know about, not a silent degradation.
-      const tariffFreshness = tariffAge();
-      mark('compose', composedBy, {
-        characters: draft.length,
-        payment_details_found: leakedPaymentDetails,
-        tariff_as_of: tariffFreshness.as_of,
-        tariff_stale: tariffFreshness.stale,
-        tariff_age_months: tariffFreshness.months,
-      }, t);
-
-      // ── 5. Decide ───────────────────────────────────────
-      t = Date.now();
-      // Score against the patient's real record when we have one. Treating
-      // a returning patient as a stranger costs 20 points and a full
-      // profile bonus, which is why a known sender could never graduate
-      // past `suggest`.
-      const known = store.list('CASES').find(
-        (c) => patient_name && c.name.toLowerCase() === String(patient_name).toLowerCase()
-      );
-      const patientProfile = known
-        ? {
-            patient_name: known.name,
-            health_condition: known.health_condition,
-            country: known.country,
-            arrival_date: known.arrival_request_date,
-          }
-        : { patient_name, country };
-
-      const confidence = scoreConfidence({
-        intents,
-        kbChunks: knowledge.map((k) => ({
-          text: k.answer,
-          // scoreKBMatch reads `similarity` and `method`. Reporting the
-          // retrieval method honestly matters: keyword recall takes a
-          // deliberate penalty against vector recall, and it should.
-          similarity: k.relevance,
-          method: llm.isEmbeddingAvailable() ? 'vector' : 'keyword',
-        })),
-        patientProfile,
-        messageText: triage.english || message,
-        draftText: draft,
-        isNewPatient: !known,
-        caseStatus: known ? known.status : 'inquiry',
-      });
-
-      // `triage.degraded` means the triage step could not be read, so
-      // nothing downstream of it is trustworthy — including its silence on
-      // whether this is an emergency. Unknown routes to a person.
-      //
-      // A draft carrying anything that looks like payment details goes to a
-      // person too, whatever it scored. The model was told not to write
-      // them; this is what happens when it does anyway.
-      const mustEscalate =
-        triage.medical_emergency === true
-        || triage.degraded
-        || confidence.score === 0
-        || leakedPaymentDetails.length > 0;
-
-      const tier = mustEscalate
-        ? 'escalate'
-        : confidence.is_auto_eligible
-          ? 'auto_send'
-          : confidence.score < 60
-            ? 'escalate'
-            : 'suggest';
-
-      const action = {
-        auto_send: 'Would be sent automatically. Logged in the daily digest.',
-        suggest: 'Held for one-click staff approval.',
-        escalate: 'Escalated to a named human. Never sent automatically.',
-      }[tier];
-
-      mark('decide', 'Deterministic rules — no model call', {
-        score: confidence.score,
-        breakdown: confidence.breakdown,
-        tier,
-        reasons: confidence.reasons,
-      }, t);
-
-      // Shadow mode: nothing is ever actually sent without approval during
-      // the evaluation period, whatever the tier says.
-      const autoSendEnabled =
-        (store.list('SETTINGS').find((s) => s.key === 'autonomy_auto_send') || {}).value === 'true';
-
-      res.json({
-        total_ms: Date.now() - startedAt,
-        input: { message, channel, patient_name, country },
-        triage,
-        classification: {
-          intents,
-          persona: classification.persona,
-          priority: classification.priority,
-          priority_reason: classification.priority_reason,
-          payment_detected: analysis.payment.detected,
-        },
-        knowledge,
-        draft,
-        decision: {
-          confidence: confidence.score,
-          breakdown: confidence.breakdown,
-          tier,
-          action,
-          reasons: confidence.reasons,
-          auto_send_enabled: autoSendEnabled,
-          would_send_now: tier === 'auto_send' && autoSendEnabled,
-          emergency: !!triage.medical_emergency,
-        },
-        stages,
-      });
-
+      const result = await runPipeline(parsed.input, (stage) => send({ type: 'stage', ...stage }), () => abandoned);
+      send({ type: 'result', result });
     } catch (err) {
+      if (err instanceof RunAbandoned) {
+        logger.info('Agent console run stopped: the browser left');
+        return res.end();
+      }
       logger.error('Agent simulation failed', { error: err.message });
-      res.status(502).json({ error: 'The AI provider could not be reached.', detail: err.message });
+      // The provider's text stays in the log: mid-stream there is no
+      // status code to carry it, and it can name accounts and keys.
+      send({ type: 'error', error: 'The AI provider could not be reached.' });
     }
+    res.end();
   });
 
   // ── Ask a question about the hospital's current state ─────

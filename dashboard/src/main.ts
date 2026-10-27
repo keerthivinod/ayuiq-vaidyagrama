@@ -14,6 +14,7 @@ import { endpoints, ApiError, type CaseSummary, type DraftReply } from './api';
 import { initAuthGate, renderUserBadge, escapeHtml } from './auth-ui';
 import { renderAgentConsole } from './agent-console';
 import { renderOutreach } from './outreach';
+import { renderTeamSettings } from './agent-team/settings-section';
 import { initThemeControl } from './theme';
 
 // ============================================================
@@ -127,7 +128,11 @@ function renderView(view: string): void {
     taxi: renderTaxi, occupancy: renderOccupancy, followups: renderFollowups,
     insights: renderInsights, knowledge: renderKnowledge, templates: renderTemplates,
     automations: renderAutomations, staff: renderStaff, integrations: renderIntegrations,
-    audit: () => renderAuditLog(), settings: renderSettings,
+    audit: () => renderAuditLog(),
+    settings: () => {
+      renderSettings();
+      void renderTeamSettings(document.getElementById('agent-team-settings')!);
+    },
     lessons: () => { void renderLessons(); },
     outreach: () => {
       void renderOutreach({

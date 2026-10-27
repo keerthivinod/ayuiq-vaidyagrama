@@ -58,16 +58,29 @@ await page.click('#nav-agent');
 await page.waitForSelector('.agent-scenario', { timeout: 10000 });
 const scenarioCount = await page.locator('.agent-scenario').count();
 
-// Run the emergency scenario: the one that must hard-block.
+// Run the emergency scenario: the one that must hard-block. The picture
+// plays it through, and the technical trace fills in underneath.
 await page.locator('[data-scenario="emergency"]').click();
 await page.click('#agent-run');
-await page.waitForSelector('.agent-score, .agent-warning', { timeout: 60000 });
+await page.waitForSelector('#agent-output .agent-score, #agent-output .agent-warning', { state: 'attached', timeout: 60000 });
+const alarmRaised = await page.waitForFunction(
+  () => document.querySelector('#at-wrap-incoming svg')?.classList.contains('alarm'), null, { timeout: 30000 },
+).then(() => true, () => false);
+await page.waitForFunction(() => document.querySelectorAll('.at-card.is-done').length === 6, null, { timeout: 90000 });
 await page.waitForTimeout(500);
 
-const emergencyShown = await page.locator('.agent-emergency').count();
-const score = (await page.locator('.agent-score').first().innerText().catch(() => '?')).replace(/\s+/g, '');
-const tier = await page.locator('.agent-tier').first().innerText().catch(() => '?');
-const draft = (await page.locator('.agent-draft').first().innerText().catch(() => '')).slice(0, 90);
+const emergencyShown = await page.locator('#agent-output .agent-emergency').count();
+const score = (await page.locator('#agent-output .agent-score').first().textContent().catch(() => '?')).replace(/\s+/g, '');
+const tier = await page.locator('#agent-output .agent-tier').first().textContent().catch(() => '?');
+const draft = ((await page.locator('#agent-output .agent-draft').first().textContent().catch(() => '')) || '').slice(0, 90);
+const handedTo = await page.locator('#at-caption-incoming .at-caption-text').textContent();
+
+// The Outreach room loads from the outreach agent's own state.
+await page.click('#at-tab-outreach');
+await page.waitForSelector('#at-wrap-outreach svg', { timeout: 10000 });
+await page.waitForFunction(() => !/Loading/.test(document.querySelector('#at-caption-outreach .at-caption-label').textContent), null, { timeout: 15000 });
+const outreachCaption = await page.locator('#at-caption-outreach .at-caption-text').textContent();
+await page.click('#at-tab-incoming');
 
 // Written beside the script rather than into the repo root, and ignored
 // by git: it is a diagnostic artefact, not a source file.
@@ -89,8 +102,11 @@ for (const r of results) {
 console.log('\nAGENT CONSOLE');
 console.log('  scenarios       :', scenarioCount);
 console.log('  emergency banner:', emergencyShown ? 'shown' : 'MISSING');
+console.log('  alarm in picture:', alarmRaised ? 'raised' : 'MISSING');
 console.log('  score / tier    :', score, '/', tier);
 console.log('  draft opens with:', JSON.stringify(draft));
+console.log('  handed over     :', JSON.stringify(handedTo));
+console.log('  outreach room   :', JSON.stringify((outreachCaption || '').slice(0, 110)));
 
 console.log('\nconsole errors:', errors.length);
 errors.slice(0, 8).forEach((e) => console.log('  -', e.slice(0, 160)));

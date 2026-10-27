@@ -230,13 +230,68 @@ async function request<T>(
   return body as T;
 }
 
+/**
+ * POSTs and reads a newline-delimited JSON stream, handing each object to
+ * `onEvent` as it arrives. Same sign-in, refresh and error handling as
+ * `request`; resolves when the server closes the stream.
+ */
+async function streamRequest(
+  path: string,
+  data: unknown,
+  onEvent: (event: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+  isRetry = false
+): Promise<void> {
+  const token = getAccessToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: JSON.stringify(data), signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new ApiError('Cannot reach the AyuIQ server. Check your connection.', 0, { cause: String(err) });
+  }
+
+  if (response.status === 401 && !isRetry) {
+    if (await refreshAccessToken()) return streamRequest(path, data, onEvent, signal, true);
+    notifyAuthFailure();
+    throw new ApiError('Your session has expired. Please sign in again.', 401, null);
+  }
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null);
+    const message = (body && (body.error as string)) || `Request failed (${response.status})`;
+    throw new ApiError(message, response.status, body);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffered += decoder.decode(value, { stream: true });
+    let newline = buffered.indexOf('\n');
+    while (newline >= 0) {
+      const line = buffered.slice(0, newline).trim();
+      buffered = buffered.slice(newline + 1);
+      if (line) onEvent(JSON.parse(line) as Record<string, unknown>);
+      newline = buffered.indexOf('\n');
+    }
+  }
+}
+
 export const api = {
   get:   <T>(path: string) => request<T>(path),
   post:  <T>(path: string, data?: unknown) =>
     request<T>(path, { method: 'POST', body: data === undefined ? undefined : JSON.stringify(data) }),
+  put:   <T>(path: string, data?: unknown) =>
+    request<T>(path, { method: 'PUT', body: data === undefined ? undefined : JSON.stringify(data) }),
   patch: <T>(path: string, data?: unknown) =>
     request<T>(path, { method: 'PATCH', body: data === undefined ? undefined : JSON.stringify(data) }),
   del:   <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  stream: streamRequest,
 };
 
 // ─────────────────────────────────────────────────────────────
