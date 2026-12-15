@@ -13,7 +13,15 @@ const { logger } = require('../utils/logger');
 // HELMET — HTTP Security Headers
 // ─────────────────────────────────────────────────────────────
 
+// Production is served over HTTPS; development and demo runs are served over
+// plain http://localhost. The two HTTPS-only headers below are sent only in
+// production: Safari applies upgrade-insecure-requests to localhost (Chrome
+// and Firefox exempt it), rewriting every script and stylesheet to
+// https://localhost, where nothing is listening, so the console opened blank.
+const servedOverHttps = config.app.env === 'production';
+
 const helmetMiddleware = helmet({
+  strictTransportSecurity: servedOverHttps,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
@@ -32,6 +40,8 @@ const helmetMiddleware = helmet({
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
       baseUri: ["'self'"],
+      // null removes helmet's default directive; [] keeps it (it takes no value).
+      upgradeInsecureRequests: servedOverHttps ? [] : null,
     },
   },
   crossOriginEmbedderPolicy: false, // Allow dashboard embedding

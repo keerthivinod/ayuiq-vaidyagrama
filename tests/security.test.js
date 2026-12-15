@@ -311,3 +311,42 @@ describe('error handling', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe('HTTPS-only security headers', () => {
+  // Safari, unlike Chrome and Firefox, applies upgrade-insecure-requests to
+  // http://localhost: every script and stylesheet of the console was
+  // rewritten to https://localhost and failed, so the page opened blank and
+  // unstyled. These headers belong only where the app is served over HTTPS.
+  const ORIGINAL = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...ORIGINAL };
+    jest.resetModules();
+  });
+
+  function headersFor(nodeEnv) {
+    jest.resetModules();
+    process.env.NODE_ENV = nodeEnv;
+    const { helmetMiddleware } = require('../middleware/security');
+    const headers = {};
+    const res = {
+      setHeader: (name, value) => { headers[name.toLowerCase()] = String(value); },
+      removeHeader: (name) => { delete headers[name.toLowerCase()]; },
+    };
+    helmetMiddleware({}, res, () => {});
+    return headers;
+  }
+
+  test.each(['development', 'test'])('%s: no upgrade-insecure-requests and no HSTS', (env) => {
+    const headers = headersFor(env);
+    expect(headers['content-security-policy']).toBeDefined();
+    expect(headers['content-security-policy']).not.toMatch(/upgrade-insecure-requests/);
+    expect(headers['strict-transport-security']).toBeUndefined();
+  });
+
+  test('production keeps upgrade-insecure-requests and HSTS', () => {
+    const headers = headersFor('production');
+    expect(headers['content-security-policy']).toMatch(/upgrade-insecure-requests/);
+    expect(headers['strict-transport-security']).toMatch(/max-age=\d+/);
+  });
+});

@@ -41,7 +41,21 @@ const base = `http://localhost:${port}`;
 // ── Pre-flight ──────────────────────────────────────────────
 
 const dashboardBuilt = fs.existsSync(path.join(__dirname, '..', 'dashboard', 'dist', 'index.html'));
-const aiConfigured = !!(process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY || process.env.AI_API_KEY);
+// .env is loaded later, by config/index.js when server.js is required, so
+// the banner reads it here without injecting it: loading it now would let
+// .env replace the ephemeral JWT secrets and the demo port set above.
+function readDotenv() {
+  if (process.env.AYUIQ_SKIP_DOTENV) return {};
+  try {
+    return require('dotenv').parse(fs.readFileSync(path.resolve(process.cwd(), '.env')));
+  } catch {
+    return {};
+  }
+}
+
+const dotenvValues = readDotenv();
+const AI_KEY_NAMES = ['OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'AI_API_KEY'];
+const aiConfigured = AI_KEY_NAMES.some((name) => process.env[name] || dotenvValues[name]);
 
 const line = '─'.repeat(62);
 console.log(`\n${line}`);
