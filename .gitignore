@@ -50,3 +50,11 @@ tools/*.png
 Thumbs.db
 .idea/
 *.swp
+
+# ── Internal documents (real staff, partner and bank details) ─
+# Kept on the office machines, never in the repository.
+*.docx
+
+# ── Local tool settings ──────────────────────────────────────
+.claude/settings.local.json
+.kilo/

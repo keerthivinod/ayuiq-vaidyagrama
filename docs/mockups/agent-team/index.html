@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Team Mockup</title>
+  <meta name="description" content="Mockup: the Live Agent Console redrawn as an illustrated AI team, replaying real agent results.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-logo">
+      <span class="logo-icon" aria-hidden="true">🌿</span>
+      <span><span class="logo-name">Vaidyagrama</span><span class="logo-sub">Operations Intelligence</span></span>
+    </div>
+    <nav>
+      <div class="nav-label">Core</div>
+      <a class="nav-item active" href="#" aria-current="page"><span aria-hidden="true">🧠</span>Agent Console<span class="nav-badge live">LIVE</span></a>
+      <a class="nav-item" href="#"><span aria-hidden="true">📊</span>Dashboard</a>
+      <a class="nav-item" href="#"><span aria-hidden="true">🗂️</span>Cases<span class="nav-badge">14</span></a>
+      <a class="nav-item" href="#"><span aria-hidden="true">✍️</span>Approvals<span class="nav-badge urgent">4</span></a>
+      <a class="nav-item" href="#"><span aria-hidden="true">💳</span>Payments<span class="nav-badge urgent">4</span></a>
+      <div class="nav-label">Operations</div>
+      <a class="nav-item" href="#"><span aria-hidden="true">🗺️</span>Patient Journey</a>
+      <a class="nav-item" href="#"><span aria-hidden="true">🩺</span>Consultations</a>
+      <a class="nav-item" href="#"><span aria-hidden="true">🚕</span>Taxi Coordination</a>
+      <a class="nav-item" href="#"><span aria-hidden="true">🏠</span>Occupancy &amp; Revenue</a>
+      <div class="nav-label">Admin</div>
+      <a class="nav-item" href="#" data-open-settings><span aria-hidden="true">⚙️</span>System Settings</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button id="menu-toggle" class="icon-btn" aria-label="Toggle sidebar">☰</button>
+      <div class="page-title">Live Agent Console</div>
+      <div class="topbar-right">
+        <span id="topbar-clock" class="topbar-time"></span>
+        <span class="user"><strong>Admin</strong> Hospital Admin</span>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="mock-ribbon" role="note">
+        <strong>Mockup</strong> — this replays real results the agent produced; nothing in the picture is made up.
+        The finished version will run live, moving as each step really happens.
+      </div>
+
+      <section class="hero">
+        <div>
+          <h1>Meet your AI team</h1>
+          <p>Every patient message passes through five helpers, one desk at a time. Watch what each one
+            does — and see that nothing reaches a patient until someone on your team says yes.</p>
+        </div>
+        <button type="button" class="btn" data-open-settings>⚙ Name your team</button>
+      </section>
+
+      <section class="controls" aria-label="Choose a message and play">
+        <div class="chips" id="chips"></div>
+        <div class="control-buttons">
+          <div class="seg" role="group" aria-label="Playback">
+            <button type="button" data-mode="auto" aria-pressed="true">Play through</button>
+            <button type="button" data-mode="step" aria-pressed="false">Step by step</button>
+          </div>
+          <button type="button" id="play" class="btn btn-primary">▶ Play</button>
+        </div>
+      </section>
+
+      <div class="message-card" id="message-card"></div>
+
+      <section class="stage" aria-label="The AI team at work">
+        <div class="scene-wrap" id="scene-wrap">
+          <div class="scene-tag" id="scene-tag"></div>
+        </div>
+        <div class="caption" id="caption">
+          <span class="caption-label" id="caption-label"></span>
+          <span class="caption-text" id="caption-text" aria-live="polite"></span>
+          <button type="button" id="next" class="btn caption-next" hidden>Next step ▶</button>
+        </div>
+      </section>
+
+      <div class="legend" aria-label="How each helper works">
+        <span class="how how-ai">Uses AI</span>
+        <span class="how how-rules">Fixed rules · no AI</span>
+        <span class="how how-lookup">Looks up approved facts · no AI</span>
+        <span class="legend-note">Only two of the five helpers use AI. The safety decisions are fixed rules.</span>
+      </div>
+
+      <section class="cards" id="cards" aria-label="What each helper found"></section>
+
+      <details class="tech">
+        <summary>Show the technical details</summary>
+        <div id="tech-body"></div>
+      </details>
+
+      <footer class="mock-foot">
+        Mockup · results captured from the demo server on <span id="captured"></span> ·
+        press <kbd>→</kbd> or <kbd>Space</kbd> to play or move to the next step
+      </footer>
+    </div>
+  </main>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
+
+  <script src="data.js"></script>
+  <script src="util.js"></script>
+  <script src="team.js"></script>
+  <script src="people.js"></script>
+  <script src="scene-art.js"></script>
+  <script src="scene-props.js"></script>
+  <script src="scene.js"></script>
+  <script src="story.js"></script>
+  <script src="player.js"></script>
+  <script src="settings-ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
